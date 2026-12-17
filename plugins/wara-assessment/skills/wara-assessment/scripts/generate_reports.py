@@ -26,6 +26,7 @@ import openpyxl
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from environment_classification import classify, load_config, overlay  # noqa: E402
+from normalize_findings import load_json  # noqa: E402
 from openpyxl.chart import BarChart, Reference
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -37,7 +38,7 @@ import docx
 from docx.enum.section import WD_ORIENT
 from docx.shared import Pt as DPt, Inches as DInches, RGBColor as DRGB
 
-GENERATOR = "wara-assessment generate_reports.py 0.2.0"
+GENERATOR = "wara-assessment generate_reports.py 0.2.1"
 AUTOMESSAGE = "AUTOMATICALLY MODIFIED (Please Review)"
 BAND_ORDER = ["P1", "P2", "P3", "P4"]
 REPORT_BANDS = BAND_ORDER + ["Accepted"]
@@ -98,16 +99,16 @@ def split_pir(text):
 
 
 def load_run(run_dir):
-    j = lambda p: json.load(open(os.path.join(run_dir, p), encoding="utf-8-sig"))
-    run = j("run.json")
-    pf = j("derived/prioritized-findings.json")
+    run = load_json(os.path.join(run_dir, "run.json"))
+    pf = load_json(os.path.join(run_dir, "derived/prioritized-findings.json"))
     if pf.get("runId") != run.get("runId") or pf.get("scope") != run.get("scope"):
         raise ValueError("Prioritized findings run/scope does not match run.json.")
     for key, entry in run["outputs"].items():
         path, expected = (entry["path"], entry["sha256"]) if isinstance(entry, dict) else (key, entry)
         if sha(os.path.join(run_dir, path)) != expected:
             raise ValueError(f"Recorded input hash mismatch: {path}")
-    delta = j("derived/delta.json") if os.path.exists(os.path.join(run_dir, "derived/delta.json")) else {}
+    delta_path = os.path.join(run_dir, "derived/delta.json")
+    delta = load_json(delta_path) if os.path.exists(delta_path) else {}
     xlsx = [os.path.join(run_dir, run["outputs"]["analyzerWorkbook"]["path"])]
     wjson = [os.path.join(run_dir, run["outputs"]["collectorJson"]["path"])]
     wb = openpyxl.load_workbook(xlsx[0], data_only=True)
@@ -115,7 +116,7 @@ def load_run(run_dir):
     inventory = read_sheet(wb, "2.WorkloadInventory")
     platform = [r for r in read_sheet(wb, "5.PlatformIssuesAnalysis") if r.get("Title")]
     tickets = [r for r in read_sheet(wb, "6.SupportRequestsAnalysis") if r.get("Ticket ID")]
-    collector = json.load(open(wjson[0], encoding="utf-8")) if wjson else {}
+    collector = load_json(wjson[0]) if wjson else {}
     platform_source = "Expert-Analysis 5.PlatformIssuesAnalysis"
     if not platform and collector.get("outages"):
         platform_source = "collector WARA-File outages (analyzer sheet had no rows)"
@@ -908,7 +909,8 @@ def find_template(name, explicit, commit):
 
 
 def sha(p):
-    return hashlib.sha256(open(p, "rb").read()).hexdigest()
+    with open(p, "rb") as source:
+        return hashlib.sha256(source.read()).hexdigest()
 
 
 def main():
@@ -931,7 +933,7 @@ def main():
     work = os.path.join(a.out_dir, ".work")
     os.makedirs(work, exist_ok=True)
     cfg = load_config(a.classification_config)
-    ev = json.load(open(a.environment_evidence, encoding="utf-8-sig"))
+    ev = load_json(a.environment_evidence)
     ctx = load_run(a.run_dir)
     scope = ctx["run"]["scope"]
     ev_scope = ev.get("scope") or {}
@@ -962,7 +964,7 @@ def main():
         "classification": os.path.join(a.out_dir, "environment-classification.json"),
     }
     deps_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "dependencies.json")
-    deps = json.load(open(deps_path, encoding="utf-8"))
+    deps = load_json(deps_path)
     template_commit = deps["wara"]["gitCommit"]
     ppt_t = find_template("Mandatory - Executive Summary presentation - Template.pptx", a.ppt_template, template_commit)
     xl_t = find_template("Assessment-Findings-Report-v1.xlsx", a.findings_template, template_commit)
@@ -973,10 +975,11 @@ def main():
     notice = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "wara-report-NOTICE.txt")
     out["notice"] = os.path.join(a.out_dir, "wara-report-NOTICE.txt")
     shutil.copyfile(notice, out["notice"])
-    json.dump(dict(cls, scope=dict(resourceGroup=rg, **ctx["scope_cls"], assessedAs=ctx["scope_assessed"]),
-                   findings=[dict(findingKey=f["findingKey"], band=f["priority"]["band"], title=f["title"], resource=f["resource"]["name"],
-                                  resourceId=f["resource"].get("id"), control=f["control"], **f["env"]) for f in fs]),
-              open(out["classification"], "w"), indent=2)
+    with open(out["classification"], "w", encoding="utf-8") as target:
+        json.dump(dict(cls, scope=dict(resourceGroup=rg, **ctx["scope_cls"], assessedAs=ctx["scope_assessed"]),
+                       findings=[dict(findingKey=f["findingKey"], band=f["priority"]["band"], title=f["title"], resource=f["resource"]["name"],
+                                      resourceId=f["resource"].get("id"), control=f["control"], **f["env"]) for f in fs]),
+                  target, indent=2)
     inputs = [os.path.join(a.run_dir, p) for p in ("run.json", "derived/prioritized-findings.json", "derived/delta.json")] + [ctx["xlsx"]] + ([ctx["wjson"]] if ctx["wjson"] else [])
     manifest = dict(generator=GENERATOR, generatedUtc=ctx["generated"], runId=ctx["run"]["runId"], customer=a.customer, workload=a.workload,
                     pptSlides=slides, platformIssuesSource=ctx["platform_source"],
@@ -986,7 +989,8 @@ def main():
                     inputs={os.path.relpath(p, a.run_dir): sha(p) for p in inputs},
                     classificationConfig=sha(a.classification_config), environmentEvidence=sha(a.environment_evidence),
                     outputs={os.path.basename(p): sha(p) for p in out.values()})
-    json.dump(manifest, open(os.path.join(a.out_dir, "report-manifest.json"), "w"), indent=2)
+    with open(os.path.join(a.out_dir, "report-manifest.json"), "w", encoding="utf-8") as target:
+        json.dump(manifest, target, indent=2)
     shutil.rmtree(work)
     print(json.dumps(dict(slides=slides, outDir=a.out_dir, outputs=list(manifest["outputs"])), indent=1))
 

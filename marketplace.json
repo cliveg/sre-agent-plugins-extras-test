@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "azure-network-health",
-      "version": "0.21.2",
+      "version": "0.21.3",
       "description": "Reference-led comprehensive Azure network configuration assessment adapting Usman Mahmood and Network Desk procedures, with contextual specialist reviews, source-backed executive/engineering reports and guarded private publication. Read-only; no logging changes or invented effective health.",
       "author": {"name": "Clive Graven"},
       "category": "Reliability",
@@ -38,7 +38,7 @@
     },
     {
       "name": "vm-migration-preassessment",
-      "description": "Orchestrates a governed AzVMTools Deep preflight through a private GitHub Actions runner and converts GO/NO-GO results into a scoped Azure VM migration change plan. Performs no migration actions.",
+      "description": "Assesses one approved Windows VM natively in SRE Agent, or runs AzVMTools Deep through an explicitly selected private runner. Performs no migration actions.",
       "author": {
         "name": "Clive Graven"
       },
@@ -48,7 +48,7 @@
     },
     {
       "name": "wara-assessment",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Runs Microsoft's Well-Architected Reliability Assessment (collector + analyzer) one scope at a time, including in restricted-egress SRE Agent sandboxes, and produces a provenance-tracked, prioritized findings report with month-over-month deltas. Read-only.",
       "author": {
         "name": "Clive Graven"

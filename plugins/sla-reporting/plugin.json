@@ -1,7 +1,7 @@
 {
   "id": "sla-reporting",
   "name": "SLA Reporting",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Estimates Azure availability/SLA per region, service, and month from real-world Resource Health, renders an SLA service-credit heatmap, and lists Service Health incidents for context.",
   "author": {
     "name": "Clive Graven"
@@ -17,7 +17,11 @@
         "RunAzCliReadCommands",
         "GetAzCliHelp",
         "QueryLogAnalyticsByWorkspaceId",
-        "ExecutePythonCode"
+        "ExecutePythonCode",
+        "RunInTerminal",
+        "ReadFile",
+        "CreateFile",
+        "SaveFileToBlob"
       ]
     }
   ]

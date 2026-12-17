@@ -1,7 +1,7 @@
 {
   "id": "wara-assessment",
   "name": "WARA Reliability Assessment",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Runs Microsoft's Well-Architected Reliability Assessment (collector + analyzer) one scope at a time, in restricted-egress SRE Agent sandboxes or anywhere PowerShell 7 runs, and turns the results into a provenance-tracked, prioritized findings report with month-over-month deltas, plus Linux reproduction of Start-WARAReport (PowerPoint, findings workbook) and a Word report with environment/criticality context. Read-only.",
   "author": {
     "name": "Clive Graven"

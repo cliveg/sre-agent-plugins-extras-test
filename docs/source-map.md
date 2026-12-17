@@ -8,6 +8,29 @@
 
 ## Purpose and conclusions
 
+### 2026-12-17: native ARM response projections (private candidate)
+
+**COMPOSE** the existing catalog 1.9.0, scoped ARM transport and evidence
+validation. **NEW** integration in `reference_arm.py`: replace the optional
+query interpreter with fixed Python selectors for the six DNS operations in
+`acquisition.json`, three `service_arm_operations` and four `nsp_operations`
+in `network_health.py`. Preserve catalog commands and hashes for replay, count
+availability, positional DNS targets, page limits and continuations. This
+changes response shaping, not discovery methods, assessment criteria or access.
+
+Rechecked both read-only sources. Daniel Mauser's
+[Network Desk](https://github.com/dmauser/network-desk/tree/4104279fa4707c24e6038b35b2779fecfdd11eea)
+(`extensions/network-desk/specialists/dns-specialist/skills/troubleshoot/SKILL.md`,
+forwarding-rule listing; `private-link/skills/security-review/SKILL.md`, public
+access check) supplies procedural context. Its MIT notice remains applicable
+to the existing adaptations. Usman Mahmood's
+[Azure networking agent](https://github.com/lavoizer-develop/azure-networking-agent-test-repo/tree/624bd5c3bf5bd5b8df625cc111c94531dff19148)
+(`.github/skills/azure-networking/SKILL.md`, private access, DNS forwarding and
+public network exposure) informs evidence handling. No tracked license; the
+2026-10-07 owner-reported permission below is unchanged, not an MIT license
+or an independently verified grant. Neither source provided the ARM projection
+implementation. No new upstream code is copied or adapted.
+
 ### 2026-10-19: reference-led comprehensive report (0.21.0 candidate)
 
 The owner approved fresh read-only evidence in the existing lab subscription,

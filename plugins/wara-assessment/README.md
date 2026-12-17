@@ -212,6 +212,8 @@ and [Azure Proactive Resiliency Library v2](https://github.com/Azure/Azure-Proac
 
 ## Change log
 
+- **0.2.1**: Close report inputs, outputs and hash readers deterministically,
+  including the classification file before the manifest hashes it.
 - **0.2.0** (2026-10-09): `generate_reports.py` reproduces `Start-WARAReport` (PPTX from WARA's template,
   Assessment-Findings xlsx, CSV) on Linux and adds a Word report, with prioritized findings first;
   `Get-EnvironmentEvidence.ps1` and `environment_classification.py` add an advisory PROD/DR/UAT/TEST/DEV

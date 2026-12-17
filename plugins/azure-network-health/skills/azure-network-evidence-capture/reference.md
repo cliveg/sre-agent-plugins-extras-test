@@ -364,8 +364,10 @@ The collector reuses the installed ARM reader in explicit reference-profile
 mode. GET paths/APIs are allowlisted; POST is limited to read-only Resource
 Graph with one approved subscription. No Azure CLI extension, interactive login,
 host credentials, identity substitution or role grant is required. Runtime
-dependencies are declared, not bootstrapped. Approved JMESPath is read from its
-private directory; existing WARA-pinned Az.Accounts cache is reused.
+dependencies are declared, not bootstrapped. The reader reuses the WARA-pinned
+Az.Accounts cache. The thirteen direct ARM projections use explicit Python
+selectors. Catalog query text remains part of the command and replay contract;
+the reader does not execute it.
 
 Each invocation permits at most 100 new logical reads; SDK authentication
 metadata traffic is separate. A budget pause is explicit and resumes without

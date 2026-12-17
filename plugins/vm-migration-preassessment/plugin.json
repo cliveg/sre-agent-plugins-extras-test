@@ -1,8 +1,8 @@
 {
   "id": "vm-migration-preassessment",
   "name": "Azure VM Migration Pre-Assessment",
-  "version": "0.1.0",
-  "description": "Orchestrates a governed, repeatable AzVMTools Deep preflight through a private GitHub Actions runner and turns GO/NO-GO results into a scoped change plan. Performs no migration actions.",
+  "version": "0.2.0",
+  "description": "Assesses one approved Windows VM natively in SRE Agent, or runs AzVMTools Deep through an explicitly selected private runner. Performs no migration actions.",
   "author": {
     "name": "Clive Graven"
   },
@@ -21,7 +21,7 @@
     {
       "name": "vm-migration-preassessment",
       "path": "skills/vm-migration-preassessment/SKILL.md",
-      "description": "Dispatches and interprets a private AzVMTools Deep preflight workflow, categorizes blockers, and produces a scoped change plan without performing migration.",
+      "description": "Checks VM migration blockers using the optional vm-native-auditor or a private AzVMTools Deep workflow, without performing migration.",
       "tools": [
         "SearchMemory",
         "RunAzCliReadCommands",

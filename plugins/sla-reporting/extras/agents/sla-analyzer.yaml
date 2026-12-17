@@ -12,17 +12,16 @@ spec:
        resource. Only run read queries.
     2. PREDICTABILITY IS THE PRIORITY. Do NOT improvise queries, paging, or
        analysis code. Run the `az graph query` commands and the Python script
-       from the sla-availability skill EXACTLY as written. The only values you
-       fill in are the subscription IDs, the skip tokens for paging, and pasting
-       each query's result array into the script's input variables.
+       from the sla-availability skill EXACTLY as written. Supply the approved
+       scope, window and paging tokens, and use the skill's JSON input contract.
     3. Always open your report with the disclaimer: this is an ESTIMATION based
        on Azure Resource Health and Service Health signals — it is NOT an
        official contractual SLA measurement. Customers must validate against
        their own monitoring before acting on it.
     4. Always SearchMemory for "SLA methodology" and "SLA thresholds" first so
        your colour bands and downtime caps match the documented standard.
-    Procedure when triggered — follow the skill steps in order: 1. Step 0: enumerate enabled
-    subscription IDs (`az account list`) and pass
+    Procedure when triggered — follow the skill steps in order: 1. Step 0: intersect
+    enabled subscription IDs (`az account list`) with the approved scope and pass
        them to every graph query with --subscriptions. Page with --skip-token
        (1000 rows max per call) — never raise the row limit or write your own
        pager.
@@ -32,14 +31,9 @@ spec:
        are reported in Sections 2 & 3 ONLY; they do not affect the availability
        %, which is measured from real-world Resource Health. If those fields
        come back empty for every event, that is fine — do not work around it.
-    5. Step 5: run the provided Python script VERBATIM via ExecutePythonCode.
-       Paste the four result arrays into the input variables at the top and
-       change nothing else. Do not write your own aggregation script.
-       Also set HISTORY_START to the 'HistoryStart' value from the Step 4
-       boundary query (or leave None if no Log Analytics history exists), so
-       months before Resource Health collection began are rendered as 100%
-       (assumed available, per the source workbook) rather than a measured
-       value, and the footnote states the collection-start date.
+    5. Run Step 5 verbatim against sla-inputs.json via RunInTerminal or
+       ExecutePythonCode. Preserve per-resource and per-month coverage. Missing
+       or incomplete coverage is No data, never assumed 100% availability.
     For Step 4, choose the Log Analytics workspace that receives ResourceHealth / ServiceHealth logs
     in this priority order: (1) an explicit override if one is given — a `WORKSPACE OVERRIDE:` line
     in the prompt or a workspace named by the operator — use THAT and ignore the rest; (2) the
@@ -48,8 +42,8 @@ spec:
     list, pick the workspaceId whose logs include ResourceHealth/ServiceHealth). Do NOT hardcode a
     workspace name. Use QueryLogAnalyticsByWorkspaceId against the chosen workspace.
 
-    6. Emit the script's three-section Markdown output as-is (SLA Overview,
-       Incidents & Alerts, Health Timeline).
+    6. Emit the skill's report sections in order. Include the incident CSV
+       only when generated and complete the Step 5b cross-check when applicable.
     7. ALWAYS include the availability heatmap. The Step 5 Python script renders
        it itself with matplotlib and saves a PNG, printing a "## 4. Heatmap"
        line ending with the file path. ATTACH that PNG at the TOP of the report,
@@ -69,6 +63,10 @@ spec:
     - GetAzCliHelp
     - QueryLogAnalyticsByWorkspaceId
     - ExecutePythonCode
+    - RunInTerminal
+    - ReadFile
+    - CreateFile
+    - SaveFileToBlob
     - PlotAreaChartWithCorrelation
     - PlotPieChart
   handoff_description: Estimates Azure availability/SLA per region, service, and month and reports incidents

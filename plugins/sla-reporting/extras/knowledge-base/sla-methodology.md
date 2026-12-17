@@ -56,16 +56,16 @@ specify the override when the right workspace differs from the connector.
 Per **region x service category x month** cell:
 
 ```
-Availability % = ((MinutesInMonth - EstimatedDowntimeMinutes) / MinutesInMonth) * 100
+Availability % = (1 - DowntimeMinutes / (ResourceCount * CoveredMinutes)) * 100
 ```
 
-`EstimatedDowntimeMinutes` = the **resource-health component only** (Guil's
+`DowntimeMinutes` = the **resource-health component only** (Guil's
 real-world approach).
 
 1. **Resource health component (the only signal that affects %)**
-   `(unhealthy_events / resource_count) * 30` minutes.
-   Each `Unavailable` / `Degraded` status is a point-in-time event weighted by
-   the fraction of the fleet affected, valued at 30 minutes.
+   Pair `Unavailable` with recovery on the same resource and correlation.
+   Count only elapsed time within the covered month. Merge overlapping
+   intervals for each resource. Unknown recovery is not zero downtime.
 
 2. **Service health incidents — context only, not counted**
    `ServiceIssue` windows are collected and shown in the Incidents & Alerts and
@@ -100,8 +100,8 @@ A cell is `N/A` (light grey) only when there are **zero** resources of that
 category in that region — there is nothing to measure. Do **not** render it as
 100%.
 
-A cell is `No data` (slate) when the month **precedes the start of collected
-Resource Health history** (or Log Analytics retention has aged the data out).
+A cell is `No data` (slate) when history is unavailable, at least one counted
+resource lacks Resource Health records that month, or recovery is uncertain.
 This is reported honestly as **No data** and is **never** counted as available —
 absence of collected history is not evidence of uptime. The report footnote
 states the collection-start date and the workspace retention window, and
@@ -110,19 +110,20 @@ is never backfilled).
 
 ## What counts toward downtime
 
-- **Only real-world Resource Health (`Unavailable` / `Degraded`) reduces the
-  percentage.** Availability measures how the resources actually behaved.
+- **Only paired Resource Health outages reduce the percentage.** Degraded
+  status alone has no measured outage duration.
 - Service Health incidents (`ServiceIssue`), planned maintenance, and health
   advisories are listed in the Incidents & Alerts / Health Timeline sections for
   context but are **excluded** from the availability calculation.
 - Resource Health events in the Activity Log can lag 5–15 minutes.
 
-## Report structure (three sections)
+## Report structure
 
 1. **SLA Overview** — region x service category, one column per month, with
    resource counts and colour bands.
 2. **Incidents & Alerts** — `ServiceIssue` incidents from the last month:
    Source, Type, Status, Title, Impact Start/End, Duration, Affected
    Services/Regions, Summary.
-3. **Health Timeline** — the same incidents across the full reporting window
-   (default 12 months), grouped by month.
+3. **Health Timeline** — estimated breaches or insufficient coverage.
+4. **Heatmap** — identical bands and coverage to the overview.
+5. **Impact detail** — known incident minutes, CSV when present, and metric checks.

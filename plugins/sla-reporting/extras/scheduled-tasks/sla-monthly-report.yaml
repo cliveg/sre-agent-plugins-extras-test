@@ -32,9 +32,8 @@ spec:
        `WORKSPACE OVERRIDE:` line is present below, use that workspace; otherwise
        use the agent's Log Analytics connector, or resolve it from the
        subscription's Activity Log diagnostic export, for the last 12 months.
-    4. With ExecutePythonCode, compute estimated availability % per region x
-       service category x month from REAL-WORLD Resource Health only
-       (fleet-weighted Unavailable/Degraded events). Service Health
+    4. Use the skill's unchanged Step 5 calculator and private sla-inputs.json
+       per tier. Only paired Resource Health outages count. Service Health
        `ServiceIssue` incidents are reported for context in Sections 2 & 3 but
        do NOT reduce the availability percentage (Guil's approach).
     5. Classify each cell by Azure VM SLA service-credit tier (>=99.9% green /
@@ -47,8 +46,8 @@ spec:
     7. Impacted Resource Detail (Section 5): the script prints the TOP 10
        impacted resources by total downtime and writes a downloadable CSV of
        ALL impacted resources (name, resource id, resource group, subscription
-       id, reason/cause, detailed reason title, events, impact start, impact
-       end, duration in minutes, and connected incident id). ATTACH that CSV
+       id, reason/cause, events, impact start, impact end, duration in minutes,
+       and connected incident id). When generated, ATTACH that CSV
        (sla_impacted_resources.csv, path printed by the script) to the report
        alongside the heatmap PNG.
     8. Accuracy rubberduck (Step 5b -> Section 5a): cross-check each of the Top
@@ -67,25 +66,21 @@ spec:
     downtime. Include the reporting window, subscription scope, and run
     timestamp.
 
-    If NO cell is below 99.9%, state: "All in-scope regions and services met
-    the 99.9% estimated availability target (no service credit due) for the
-    reporting window."
+    Report thresholds only for measured cells. Missing data is not uptime.
 
     REPORT WINDOW — show only months with measured data:
 
-    Query the HistoryStart boundary from the Activity Log FIRST. Then set
-    REPORT_MONTHS so the report window starts at HistoryStart and ends at the
-    current month. Do NOT show months before HistoryStart — they have no data
-    and showing them as 100% is misleading. If HistoryStart is 3 months ago,
-    show 3 months. As history accrues, the window grows automatically.
+    Use the same WINDOW_END for every query and tier. Preserve the skill's
+    per-resource monthly history_rows and HistoryStart fields. No data is
+    distinct from N/A (no resources). Neither counts as measured availability.
 
     CRITICAL — Step 4 Activity Log query corrections (June 2026 learnings):
 
     A. HealthResources (Step 2) is CURRENT-STATE only — it cannot see historical
        outages that have since recovered. The Activity Log in the centralized
        workspace is the ONLY source for historical per-resource health events.
-       Always run Step 4 and merge its unhealthy counts into the Step 5 script
-       input (health_rows). Do NOT rely on HealthResources alone.
+       Keep health_rows (the snapshot) separate from history_rows and
+       impacted_detail. Never merge snapshot and historical outage counts.
 
     B. When extracting resource type from _ResourceId in KQL, use `contains`
        (substring match) NOT `has` (whole-term match) in the ServiceCategory
@@ -100,58 +95,11 @@ spec:
            resType contains 'storageaccounts', 'Storage', 'Other')
        ```
 
-    C. The Activity Log `AzureActivity` table does NOT have a `location` column
-       for Resource Health events. Derive the resource type from _ResourceId
-       path segments, and resolve location by running a separate Resource Graph
-       query: `Resources | where type in~ (...) | summarize count() by
-       subscriptionId, location` — then map Activity Log events via
-       subscriptionId to region using PROPORTIONAL splitting (allocate events
-       to each region proportional to the subscription's resource count in
-       that region).
+    C. Use the exact Step 4e resource ID lookup for location. Never distribute
+       events proportionally or infer a location from the subscription.
 
-    D. The corrected Step 4 KQL query for the Activity Log is:
-       ```kql
-       AzureActivity
-       | where CategoryValue == "ResourceHealth"
-       | where TimeGenerated >= ago(365d)
-       | extend parsed = parse_json(Properties)
-       | extend availState = tostring(parsed.currentHealthStatus)
-       | where availState in ("Unavailable", "Degraded")
-       | extend resId = tolower(_ResourceId)
-       | extend subId = tolower(tostring(split(resId, "/")[2]))
-       | where subId in ("<sub1>", "<sub2>", ...)
-       | extend segments = split(resId, "/")
-       | extend resType = strcat(tostring(segments[6]), "/", tostring(segments[7]))
-       | where resType in ("microsoft.compute/virtualmachines",
-           "microsoft.compute/virtualmachinescalesets",
-           "microsoft.sql/servers", "microsoft.sql/managedinstances",
-           "microsoft.web/sites", "microsoft.web/serverfarms",
-           "microsoft.storage/storageaccounts")
-       | extend ServiceCategory = case(
-           resType contains "virtualmachine", "Compute",
-           resType startswith "microsoft.sql/", "SQL DB",
-           resType startswith "microsoft.web/", "Web Apps",
-           resType contains "storageaccounts", "Storage", "Other")
-       | extend cause = tostring(parsed.cause)
-       | extend mo = format_datetime(TimeGenerated, "yyyy-MM")
-       | where cause != "UserInitiated"
-       | summarize UnhealthyEvents=count(), UniqueResources=dcount(resId) by mo, ServiceCategory, subId
-       | order by mo asc, ServiceCategory asc
-       ```
-       Filter out cause == "UserInitiated" (intentional user shutdowns are not
-       outages). Include PlatformInitiated and Unknown causes.
-
-    E. Merge Activity Log unhealthy counts into Step 5: for each
-       (month, ServiceCategory, region) cell, add the Activity Log
-       UniqueResources count to the unhealthy tally (mapped to region via
-       the sub->region Resource Graph lookup with PROPORTIONAL splitting).
-       This supplements the HealthResources current-state snapshot with
-       historical events.
-
-    F. If the workspace override is unreachable (e.g. agent MI lacks Log
-       Analytics Reader), fall back to the agent's connector workspace but
-       NOTE this prominently in the report — the connector workspace may have
-       limited auditing categories enabled vs the centralized workspace.
+    D. If the chosen workspace cannot be queried, disclose the affected scope
+       and mark its history unavailable. Do not substitute another workspace.
 
     ────────────────────────────────────────────────────────────
     STEP 4c — DETAILED CAUSE CAPTURE (June 2026 v2 improvement)
@@ -163,51 +111,10 @@ spec:
       cause="PlatformInitiated", title="Remote disk disconnected")
     - "Resolved" event: usually cause="Unknown"
 
-    To capture the human-readable title (shown in Azure Portal) and avoid
-    false "Unknown" entries from UserInitiated pairs:
-
-    1. Use full `let` subqueries for ALL workspaces (do NOT use simplified
-       inline `where cause != "UserInitiated"`; it leaks Active events
-       with cause="Unknown" that are paired with UserInitiated Updated events).
-
-    2. Add a `resolvedTitle` lookup alongside `resolvedCause`:
-       ```kql
-       let resolvedTitle = AzureActivity
-       | where CategoryValue == "ResourceHealth"
-       | where TimeGenerated >= ago(365d)
-       | where CorrelationId !in (userInitCorrelations)
-       | extend title = tostring(parse_json(Properties).title)
-       | where title != "Unknown" and title != ""
-       | summarize ResolvedTitle = take_any(title) by CorrelationId;
-       ```
-
-    3. In the main Step 4c query body, extract `title` and look up both
-       resolved cause and title:
-       ```kql
-       | extend title = tostring(parsed.title)
-       ...
-       | lookup kind=leftouter resolvedCause on CorrelationId
-       | lookup kind=leftouter resolvedTitle on CorrelationId
-       | extend FinalCause = iif(isempty(ResolvedCause), cause, ResolvedCause)
-       | extend FinalTitle = iif(isempty(ResolvedTitle), title, ResolvedTitle)
-       | summarize
-           Events = count(),
-           ImpactStart = min(TimeGenerated),
-           ImpactEnd = max(TimeGenerated),
-           DurationMin = datetime_diff('minute', max(TimeGenerated), min(TimeGenerated)),
-           Title = take_any(FinalTitle)
-         by CorrelationId, resId, subId, ServiceCategory, FinalCause
-       | order by DurationMin desc
-       ```
-
-    4. In Step 5 Python script, the `impacted_detail` rows now carry a `Title`
-       field. Surface it in:
-       - The CSV as a "DetailedReason" column (alongside the cause category
-         in the "Reason" column)
-       - The Top 10 table as an additional column
-       - Use FinalTitle for the Reason column display when it is more
-         descriptive than the cause category (i.e., prefer
-         "Remote disk disconnected" over "PlatformInitiated")
+    Use Step 4c unchanged. It retains recovery records and excludes the entire
+    resource/correlation group when any member is user-initiated. A missing
+    recovery is not zero minutes. Preserve the detailed reason when available
+    in the source data; never invent a title or interval.
 
     ────────────────────────────────────────────────────────────
     TIERED REPORTING — Dev vs Prod (June 2026 addition)
@@ -225,13 +132,8 @@ spec:
        - Otherwise → **Prod** tier
     3. Store the mapping: {subscriptionId → tier, subscriptionName}.
 
-    STEP 1 — Resource counts MUST include subscriptionId:
-
-    Add `subscriptionId` to the Step 1 Resource Graph summarize clause:
-    ```
-    | summarize ResourceCount = count() by subscriptionId, location, ServiceCategory
-    ```
-    This enables splitting counts by tier.
+    STEP 1 — Select the tier's subscriptions BEFORE the skill aggregates counts.
+    Run Step 1 separately for each tier.
 
     MULTI-WORKSPACE ROUTING:
 
@@ -244,9 +146,8 @@ spec:
     3. Group subscriptions by target workspace.
     4. Query EACH workspace separately for its subscriptions, then MERGE
        the results.
-    5. Use the SAME full `let`-based Step 4c query for ALL workspaces
-       (confirmed to support `let` subqueries as of
-       June 2026 — do NOT fall back to simplified inline filters).
+    5. Use the same skill queries for all workspaces; keep each subscription
+       in exactly one workspace group to avoid double counting.
 
 
     REPORT STRUCTURE (tiered):
@@ -290,23 +191,11 @@ spec:
     The Incidents & Alerts section (Service Health) remains shared — those
     are tenant-wide events not scoped to a single subscription tier.
 
-    STEP 5 SCRIPT CHANGES for tiers:
-
-    The Step 5 Python script must:
-    1. Accept a tier_map dict: {subscriptionId: {"tier": "Dev"|"Prod", "name": "..."}}
-    2. Loop over each tier, filtering count_rows and impacted_detail by
-       the tier's subscription set
-    3. Compute availability per tier independently (fleet size, downtime,
-       monthly_downtime all scoped to that tier's subscriptions)
-    4. Generate a separate heatmap PNG per tier
-    5. Write a separate CSV per tier (include SubscriptionName and
-       DetailedReason columns)
-    6. Print separate Top 10 tables per tier (include a "Detailed Reason"
-       column showing the resolved title from Step 4c)
-
-    IMPORTANT — When a tier has zero breaches, state:
-    "All in-scope regions and services in [TierName] met the 99.9% estimated
-    availability target (no service credit due) for the reporting window."
+    Run the unmodified calculator in a fresh directory per tier. Use the
+    tier-specific attachment names above. Add SubscriptionName and DetailedReason
+    to the tier export using verified metadata only; leave missing values blank.
+    Preserve the original outputs. If no incidents remain, state that there
+    is no CSV for this tier. Report measured cells separately from gaps.
 
     When a tier HAS breaches, call them out explicitly and note whether the
     impacted resources are likely customer-off (common in Dev) vs genuine

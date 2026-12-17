@@ -14,10 +14,9 @@ This report answers one question for leadership: **"How available has our Azure
 estate actually been, and where should we focus?"** It does that by turning
 Azure's own health telemetry into a simple, colour-coded scorecard.
 
-- **Observed, not promised.** Availability is derived from how your resources
-  *actually behaved* — Azure **Resource Health** records each time a resource
-  was `Unavailable` or `Degraded`. We do **not** read Microsoft's contractual
-  SLA figures; we estimate real-world experience.
+- **Event-based, not contractual.** An estimate uses paired Resource Health
+  `Unavailable` and `Available` events. `Degraded` alone has no measured
+  outage duration. These events do not prove application availability.
 - **Aggregated the way leaders think.** Results roll up into a grid of
   **region × service category × month**, so you can see trends and outliers at a
   glance rather than per-resource noise.
@@ -46,10 +45,10 @@ Azure's own health telemetry into a simple, colour-coded scorecard.
   events (each weighted by fleet impact), not from continuous second-by-second
   probing. Short blips between samples can be missed, and Resource Health events
   can lag roughly 5–15 minutes.
-- **Gaps are reported honestly, never as 100%.** Months before health-history
-  collection began — or that have aged out of Log Analytics retention — are shown
-  as **"No data"**, not as fully available. Absence of data is not evidence of
-  uptime.
+- **Gaps are not uptime.** A cell requires monthly Resource Health records for
+  every counted resource and known recovery times. Incomplete coverage gives
+  **No data**; zero resources gives **N/A**. The current inventory is a proxy
+  for historical fleet size. Service Health alone cannot establish coverage.
 - **Scope is four service categories.** Only **Compute, SQL DB, Web Apps, and
   Storage** are assessed today; other resource types are not reflected in the
   scorecard.
@@ -63,8 +62,10 @@ Azure's own health telemetry into a simple, colour-coded scorecard.
 
 ## What it measures
 
-Availability is computed from **real-world Resource Health only** (fleet-weighted
-`Unavailable` / `Degraded` events). Service Health `ServiceIssue` incidents are
+The calculator runs unchanged from a private `sla-inputs.json` file. It matches
+locations by resource ID, clips outage intervals to the covered part of each
+month and counts overlapping windows once per resource. The calculation uses
+**Resource Health only**. Service Health `ServiceIssue` incidents are
 collected and shown for context (Incidents & Health Timeline sections) but do
 **not** change the availability percentage.
 

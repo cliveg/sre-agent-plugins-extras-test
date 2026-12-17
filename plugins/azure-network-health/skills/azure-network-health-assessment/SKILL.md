@@ -13,7 +13,7 @@ tools:
 # Azure Network Health Assessment
 
 Version `0.13.0` is restricted configuration triage, not a full health assessment.
-Package 0.21.2 builds the separate reference-led assessment/bundle 1.0.1 below
+Package 0.21.3 builds the separate reference-led assessment/bundle 1.0.1 below
 and still verifies published 1.0.0 reviews. It composes that core rather than
 changing old check/report contracts.
 Use one explicitly selected workload subscription and, only for DNS planning,
@@ -45,7 +45,7 @@ context gates and excluded operations.
    skill supplies `reference_capture.py`, `reference_arm.py`,
    `reference_profile.py`, `reference_reviews.py`, `network_reference.py` and
    existing integrity/identity/bundle/publisher helpers. Python 3.10+,
-   jsonschema, JMESPath 1.1.0, PowerShell 7.2+, existing Az.Accounts and Git for
+   jsonschema, PowerShell 7.2+, existing Az.Accounts and Git for
    publication run inside SRE Agent. The user needs no host tools. Stop and
    report missing prerequisites; do not bootstrap them.
 3. Collect selected configuration using the installed collector:

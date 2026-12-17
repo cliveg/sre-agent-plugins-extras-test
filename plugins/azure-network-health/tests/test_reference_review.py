@@ -14,6 +14,8 @@ from pathlib import Path
 from unittest.mock import patch
 from contextlib import redirect_stdout
 
+import jmespath
+
 import test_hostless_capture as capture_fixture
 import test_network_health as network_fixture
 import test_comparison as snapshots
@@ -22,6 +24,7 @@ import test_hostless_publish as publication_fixture
 
 
 sys.path.insert(0, str(capture_fixture.SCRIPTS))
+import reference_arm
 import reference_capture
 import reference_profile
 import network_reference
@@ -90,6 +93,54 @@ class NetworkReader(EmptyReader):
                 "parentId": parent, "properties": properties,
             })
         return network_fixture.nh.ReadResponse({"count": len(rows), "data": rows, "total_records": len(rows), "resultTruncated": False})
+
+
+class ArmProjectionTests(unittest.TestCase):
+    def test_reference_reader_matches_reviewed_queries_without_a_runtime_interpreter(self):
+        rules = {"defaultAction": "Deny", "ipRules": [{"ignored": "raw"}], "virtualNetworkRules": [],
+                 "resourceAccessRules": [{}, {}], "bypass": "AzureServices"}
+        props = {
+            "provisioningState": "Succeeded", "virtualNetwork": {"id": "vnet"}, "subnet": {"id": "subnet"},
+            "dnsResolverOutboundEndpoints": [{"id": "a"}, {}, {"id": "b"}],
+            "ipConfigurations": [{"subnet": {"id": "s"}}, {"privateIpAddress": "192.0.2.1"}],
+            "targetDnsServers": [{"ipAddress": "192.0.2.2"}, {"port": 53}, None],
+            "domainName": "example.test.", "forwardingRuleState": "Enabled",
+            "publicNetworkAccess": "Disabled", "networkAcls": rules, "networkRuleBypassOptions": "None",
+            "networkRuleSet": {**rules, "ipRules": [], "defaultAction": "Allow"},
+            "profile": {"id": "profile"}, "privateLinkResource": {"id": "parent"},
+            "accessMode": "Learning", "hasProvisioningIssues": False, "direction": "Inbound",
+            "addressPrefixes": [], "fullyQualifiedDomainNames": ["example.test"], "subscriptions": [{}],
+            "serviceTags": None, "emailAddresses": ["omitted"], "phoneNumbers": ["omitted", "omitted"],
+        }
+        for op in reference_profile.catalog()["operations"]:
+            if op["kind"] in ("account", "graph", "private-dns-groups", "private-dns-record-metadata"):
+                continue
+            for properties in (props, {}, None, {key: [] for key, value in props.items() if isinstance(value, list)},
+                               {key: None for key in props}):
+                row = {"id": "resource", "name": "sample", "type": "type", "location": "eastus",
+                       "properties": properties, "tags": {"omitted": "raw"}}
+                body = row if op["kind"] == reference_profile.nh.SERVICE_ARM_KIND else {
+                    "value": [row, None, {"id": "missing"}], "nextLink": "next",
+                }
+                with self.subTest(operation=op["operationId"], properties=properties):
+                    expected = jmespath.search(op["query"], body)
+                    with patch.dict(sys.modules, {"jmespath": None}):
+                        actual = reference_arm.project_arm(op["operationId"], body)
+                    self.assertEqual(json.dumps(actual, sort_keys=True), json.dumps(expected, sort_keys=True))
+
+    def test_arm_page_preserves_total_and_continuation_but_bounds_selected_rows(self):
+        body = {"value": [{"id": str(i)} for i in range(2001)], "nextLink": "next"}
+        page = reference_arm.project_arm("dns-resolvers", body)
+        self.assertEqual((page["count"], page["nextLink"], len(page["data"])), (2001, "next", 2000))
+        self.assertEqual(page["data"][-1]["id"], "1999")
+
+    def test_unknown_or_malformed_arm_evidence_does_not_become_an_empty_success(self):
+        with self.assertRaises(ValueError):
+            reference_arm.project_arm("unreviewed", {"value": []})
+        with self.assertRaises(ValueError):
+            reference_arm.project_arm("nsp-rules", {"value": [{"properties": {"phoneNumbers": {}}}]})
+        with self.assertRaises(ValueError):
+            reference_arm.project_arm("dns-resolvers", {"value": None})
 
 
 class ReferenceReviewTests(unittest.TestCase):

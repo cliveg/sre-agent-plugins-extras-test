@@ -1,13 +1,47 @@
 # Azure VM Migration Pre-Assessment — SRE Agent plugin
 
-Turns AzVMTools Deep preflight into a governed, repeatable Azure SRE Agent
-capability. The agent gathers the planned migration scope, triggers a protected
-GitHub Actions runner, waits for the result, interprets blockers, and produces
-a scoped change plan.
+Choose native screening for one Windows VM, or the protected GitHub Actions
+runner for the full AzVMTools Deep preflight. Neither path starts a migration.
 
 > **No migration actions are performed.**
 
-## Architecture
+## Native screening (no GitHub)
+
+This optional mode uses the Azure SRE Agent managed identity and a fixed
+inspection command, not the AzVMTools executable. It follows the readiness
+checks in [AzVMTools](https://github.com/cliveg/AzVMTools/blob/dcf72230d91c204154f2ddd5d78c36460cc766f5/modules/AzVm.Maint.Preflight.psm1)
+(`Invoke-VmPreflight`, `Invoke-WindowsNvmeDeepCheck`). It covers a same-subnet
+SKU, zone and controller comparison. The probe reports Windows build, NVMe
+boot configuration, local NVMe, SQL service and off-system pagefile counts.
+It does not query SQL, change a driver, check every application dependency,
+or replace Deep for change approval. Linux, batch and network moves need the
+separate runner path.
+
+1. Install the skill. Grant the agent identity Reader over the relevant
+   resources and the existing [single-action role](extras/azure/vm-preassessment-runcommand-role.json)
+   **at the individual VM**, not the group or subscription. Reader alone
+   cannot invoke Run Command. The action can execute arbitrary code as SYSTEM;
+   only use a dedicated, access-controlled agent and a trusted test VM.
+2. Review [the native auditor template](extras/agent-templates/vm-native-auditor.yaml).
+   In a private copy replace both ARM ID placeholders and the immutable `vmId`
+   with values verified using `az vm show`. Import as a custom agent with
+   only the listed tools and skill. The marketplace skill alone has no write
+   tool. Leave the agent default in Review.
+3. For unattended operation configure a [custom-agent tool policy](https://learn.microsoft.com/azure/sre-agent/tool-access-policies)
+   allowing only `RunAzCliWriteCommands(<exact PROBE line after the prefix>)`,
+   with the final command including the literal VM ID path and script.
+   Use no wildcards or caller-supplied script. Read back the dedicated
+   permissions API, not a workspace export. Only after an exact match replace
+   `<verified-policy-binding>` with `verified` in the private instructions.
+   Verify the rule again after saving. This marker records operator setup;
+   it grants no access. The policy removes prompts for that command, **not** the
+   underlying power of the RBAC action. Do not broaden the rule if blocked.
+4. Use `/agent` to select `vm-native-auditor` and assess the bound VM against the proposed SKU,
+   zone, controller and ephemeral layout. Verify the single Run Command in
+   Activity Log. Missing checks or a stopped VM exclude it from change scope.
+   Remove the VM assignment and allow rule when retiring the test.
+
+## Private runner architecture
 
 Azure SRE Agent orchestrates and interprets; it does not directly execute the
 PowerShell toolkit:
@@ -39,6 +73,7 @@ plugins/vm-migration-preassessment/
 ├── plugin.json
 ├── skills/vm-migration-preassessment/SKILL.md
 └── extras/
+    ├── agent-templates/vm-native-auditor.yaml
     ├── agent-templates/vm-preassessment-auditor.yaml
     ├── knowledge-base/vm-migration-blocker-playbook.md
     ├── github/vm-preassessment.yml
@@ -50,7 +85,7 @@ The subagent and scheduled task are templates and are not auto-deployed.
 GitHub connector tool names are discovered from each tenant's live Builder
 tool picker and are not published as stable identifiers by Microsoft.
 
-## Security model
+## Private runner security model
 
 - The runner repository **must be private**. Both the caller and reusable
   workflow reject public callers.
@@ -65,7 +100,7 @@ tool picker and are not published as stable identifiers by Microsoft.
 - Migration and assessment identities must remain separate.
 - The private GitHub environment `vm-preassessment` should require reviewers.
 
-## Setup
+## Private runner setup
 
 ### 1. Install the skill
 
@@ -206,7 +241,7 @@ curl -fsSL \
   -o vm-preassessment-auditor.yaml
 ```
 
-## First test
+## Private runner first test
 
 Dispatch the private workflow manually first. Confirm:
 
@@ -245,7 +280,7 @@ Expected outcome:
 - proposed change-window scope
 - final statement: **No migration actions were performed.**
 
-## Scheduling
+## Private runner scheduling
 
 After manual runs are reliable, customize
 `extras/scheduled-task-templates/vm-preassessment-weekly.yaml`.
@@ -257,7 +292,7 @@ Do not schedule broad production scopes until:
 - issue sanitization has been reviewed
 - the Azure identity scope has been verified
 
-## Limitations
+## Private runner limitations
 
 - Azure SRE Agent does not directly run AzVMTools PowerShell.
 - Deep inspection relies on VM Run Command permission.

@@ -7,6 +7,10 @@ tools:
   - GetAzCliHelp
   - QueryLogAnalyticsByWorkspaceId
   - ExecutePythonCode
+  - RunInTerminal
+  - ReadFile
+  - CreateFile
+  - SaveFileToBlob
 ---
 
 # Azure SLA / Availability Estimation
@@ -34,25 +38,11 @@ from Activity Log queries (Steps 4b/4c) and Section 5 detail.
 
 - Agent identity needs **Reader** on target subscription(s).
 - `Microsoft.ResourceHealth` provider must be registered.
-- For multi-month history, route `ResourceHealth` and `ServiceHealth`
-  activity-log categories to a Log Analytics workspace via a
-  **subscription-level diagnostic setting**:
+- Use existing exports only. Never create or change diagnostic settings.
+  Resolve each approved subscription's Resource Health destination separately:
 
 ```bash
-az monitor diagnostic-settings subscription create \
-  --name sla-resourcehealth \
-  --location <region> \
-  --workspace "<workspace-resource-id>" \
-  --logs '[
-    {"category":"ResourceHealth","enabled":true},
-    {"category":"ServiceHealth","enabled":true}
-  ]'
-```
-
-Discover the target workspace (do not hardcode):
-
-```bash
-az monitor diagnostic-settings subscription list \
+az monitor diagnostic-settings subscription list --subscription <sub> \
   --query "value[?contains(to_string(logs), 'ResourceHealth') || contains(to_string(logs), 'ServiceHealth')].workspaceId" \
   -o tsv
 ```
@@ -60,9 +50,10 @@ az monitor diagnostic-settings subscription list \
 ## Determinism rules
 
 1. Run `az graph query` commands **exactly** as written, including pagination.
-2. Run the Step 5 Python script **verbatim** via `ExecutePythonCode`.
+2. Run the Step 5 Python script **verbatim** in the private workspace.
 3. Emit the report using the exact section order the script prints.
-4. If a data source is empty, report the zero result as-is.
+4. Separate successful empty queries from failed, denied or truncated reads.
+   Stop on incomplete inventory. Missing history is not measured uptime.
 
 ## Step 0 — Enumerate subscriptions & handle paging
 
@@ -70,6 +61,10 @@ az monitor diagnostic-settings subscription list \
 az account list --query "[?state=='Enabled'].id" -o tsv
 ```
 
+Intersect enabled subscriptions with the requested scope. For an explicit
+subscription, use only that ID. Run separately for each workspace group.
+Substitute its actual scoped IDs for `$SUBS` and the KQL subscription list,
+and use the same requested UTC window throughout (maximum 365 days).
 Pass to every graph call as `--subscriptions $SUBS`. Page with skip tokens
 (max 1000 rows per call):
 
@@ -115,14 +110,12 @@ az graph query -q "HealthResources
     resourceType startswith 'microsoft.sql/','SQL DB',
     resourceType startswith 'microsoft.web/','Web Apps',
     resourceType =~ 'microsoft.storage/storageaccounts','Storage','Other')
-| join kind=leftouter (Resources | project _jid = tolower(id), _resLocation = location) on \$left.resourceId == \$right._jid
-| extend location = iif(isempty(healthLocation), _resLocation, healthLocation)
-| project resourceId, availabilityState, occurredTime, reasonType, location, ServiceCategory
+| project id, resourceId, availabilityState, occurredTime, reasonType, location=healthLocation, ServiceCategory
 | order by location asc, ServiceCategory asc, occurredTime desc" --subscriptions $SUBS --first 1000 -o json
 ```
 
-The `leftouter` join backfills location from `Resources` when
-`properties.location` is empty (common for Unavailable/Unknown states).
+Step 5 fills missing snapshot locations locally from the exact resource IDs
+in Step 4e. A missing match stays unknown; do not infer a region.
 
 HealthResources is **current-state only** — historical outages require Step 4.
 
@@ -150,7 +143,7 @@ them to match location codes (`"eastus"`).
 
 ## Step 4 — Activity Log (history)
 
-Requires the subscription diagnostic setting from Prerequisites. Choose the
+Choose the
 Log Analytics workspace in priority order:
 
 1. **Explicit override** — `WORKSPACE OVERRIDE:` directive in the prompt.
@@ -158,116 +151,58 @@ Log Analytics workspace in priority order:
 3. **Discover** from diagnostic export:
 
 ```bash
-WS_ID=$(az monitor diagnostic-settings subscription list \
+WS_ID=$(az monitor diagnostic-settings subscription list --subscription <sub> \
   --query "value[?contains(to_string(logs), 'ResourceHealth')].workspaceId | [0]" -o tsv)
 az monitor log-analytics workspace show --ids "$WS_ID" --query customerId -o tsv
 ```
 
-Find the history boundary:
+Collect `history_rows` for coverage, not just one workspace-wide timestamp:
 
 ```kql
 AzureActivity
-| where CategoryValue in ("ResourceHealth", "ServiceHealth")
-| summarize HistoryStart = min(TimeGenerated)
+| where TimeGenerated >= ago(365d) and CategoryValue =~ "ResourceHealth"
+| where SubscriptionId in~ ("<sub1>", "<sub2>", ...)
+| extend resId=tolower(_ResourceId), state=tostring(parse_json(Properties).currentHealthStatus)
+| extend parts=split(resId, "/")
+| extend rt=strcat(tostring(parts[6]), "/", tostring(parts[7]))
+| where array_length(parts) == 9 or (array_length(parts) == 11 and rt == "microsoft.sql/servers" and tostring(parts[9]) == "databases")
+| where rt in ("microsoft.compute/virtualmachines", "microsoft.sql/servers",
+    "microsoft.sql/managedinstances", "microsoft.web/sites", "microsoft.web/serverfarms",
+    "microsoft.storage/storageaccounts")
+| where isnotempty(resId) and state in~ ("Available","Unavailable","Degraded")
+| summarize HistoryStart=min(TimeGenerated) by resId, mo=format_datetime(TimeGenerated, "yyyy-MM")
 ```
 
 **Interpret the result and set the Step 5 inputs accordingly:**
 
-- Returns a `HistoryStart` value -> set `HISTORY_START` to it **and**
-  `HISTORY_AVAILABLE = True`.
-- Returns **no rows / a null `HistoryStart`** -> the subscription has **no
-  diagnostic setting** routing `ResourceHealth` / `ServiceHealth` to Log
-  Analytics. Set `HISTORY_AVAILABLE = False`. The report then renders every
-  month as **No data** (never a misleading 100%) and prints an action item to
-  enable the diagnostic setting. Do **not** leave it as if availability were
-  measured.
-
-### Step 4a — Subscription-to-region mapping
-
-```bash
-az graph query -q "Resources
-| where type in~ ('microsoft.compute/virtualmachines','microsoft.compute/virtualmachinescalesets','microsoft.sql/servers/databases','microsoft.sql/servers','microsoft.sql/managedinstances','microsoft.web/sites','microsoft.web/serverfarms','microsoft.storage/storageaccounts')
-| summarize ResourceCount = count() by subscriptionId, location
-| order by subscriptionId asc, location asc" --subscriptions $SUBS --first 1000 -o json
-```
-
-### Step 4b — Historical unhealthy events (monthly summary)
-
-Use `contains` (not `has`) for substring matching in the `case` statement.
-Extract resource type from `_ResourceId` path segments (not `Properties.type`).
-
-```kql
-let userInitCorrelations = AzureActivity
-| where CategoryValue == "ResourceHealth"
-| where TimeGenerated >= ago(365d)
-| extend cause = tostring(parse_json(Properties).cause)
-| where cause == "UserInitiated"
-| distinct CorrelationId;
-AzureActivity
-| where CategoryValue == "ResourceHealth"
-| where TimeGenerated >= ago(365d)
-| where CorrelationId !in (userInitCorrelations)
-| extend parsed = parse_json(Properties)
-| extend availState = tostring(parsed.currentHealthStatus)
-| where availState == "Unavailable"
-| extend resId = tolower(_ResourceId)
-| extend subId = tolower(tostring(split(resId, "/")[2]))
-| where subId in ("<sub1>", "<sub2>", ...)
-| extend segments = split(resId, "/")
-| extend resType = strcat(tostring(segments[6]), "/", tostring(segments[7]))
-| where resType in ("microsoft.compute/virtualmachines",
-    "microsoft.sql/servers", "microsoft.sql/managedinstances",
-    "microsoft.web/sites", "microsoft.web/serverfarms",
-    "microsoft.storage/storageaccounts")
-| extend ServiceCategory = case(
-    resType contains "virtualmachine", "Compute",
-    resType startswith "microsoft.sql/", "SQL DB",
-    resType startswith "microsoft.web/", "Web Apps",
-    resType contains "storageaccounts", "Storage", "Other")
-| extend cause = tostring(parsed.cause)
-| extend mo = format_datetime(TimeGenerated, "yyyy-MM")
-| summarize UnhealthyEvents=count(), UniqueResources=dcount(resId) by mo, ServiceCategory, subId
-| order by mo asc, ServiceCategory asc
-```
-
-Replace `<sub1>`, `<sub2>`, ... with actual subscription IDs from Step 0.
-VMSS excluded. The `let` subquery excludes entire correlation groups containing
-any UserInitiated event.
+- Keep `HistoryStart` on each row. Use the earliest valid scoped start as
+  `HISTORY_START`. Record the query time and the requested start and end.
+  Late arrivals can change a later run; never silently refresh an old result.
+  Set `HISTORY_AVAILABLE` true only if coverage and incident queries completed
+  without errors or truncation. Set it false on missing evidence and disclose why.
+  An empty result does not establish that diagnostics are disabled.
+- Only estimate a cell when every counted resource has a health record that
+  month. This is event coverage, not continuous monitoring. Service Health
+  and the current snapshot cannot establish historical coverage.
 
 ### Step 4c — Per-incident detail
 
-Group by `CorrelationId` for one row per discrete incident. The `resolvedCause`
-lookup replaces `cause: "Unknown"` with the actual cause from a later event.
-Carry `CorrelationId` through to the script's `impacted_detail` rows — it is the
-**connected incident id** surfaced in the Top 10 table and the downloadable CSV.
+Keep recovery events until after grouping by resource and correlation ID.
+Exclude user-initiated groups. A missing or ambiguous recovery is an unknown
+duration, not zero downtime. Keep `CorrelationId` in `impacted_detail`.
 
 ```kql
-let userInitCorrelations = AzureActivity
-| where CategoryValue == "ResourceHealth"
-| where TimeGenerated >= ago(365d)
-| extend cause = tostring(parse_json(Properties).cause)
-| where cause == "UserInitiated"
-| distinct CorrelationId;
-let resolvedCause = AzureActivity
-| where CategoryValue == "ResourceHealth"
-| where TimeGenerated >= ago(365d)
-| where CorrelationId !in (userInitCorrelations)
-| extend cause = tostring(parse_json(Properties).cause)
-| where cause != "Unknown" and cause != ""
-| summarize ResolvedCause = take_any(cause) by CorrelationId;
 AzureActivity
-| where CategoryValue == "ResourceHealth"
-| where TimeGenerated >= ago(365d)
-| where CorrelationId !in (userInitCorrelations)
+| where TimeGenerated >= ago(365d) and CategoryValue =~ "ResourceHealth"
+| where SubscriptionId in~ ("<sub1>", "<sub2>", ...)
 | extend parsed = parse_json(Properties)
 | extend availState = tostring(parsed.currentHealthStatus)
-| where availState == "Unavailable"
 | extend cause = tostring(parsed.cause)
 | extend resId = tolower(_ResourceId)
 | extend subId = tolower(tostring(split(resId, "/")[2]))
-| where subId in ("<sub1>", "<sub2>", ...)
 | extend segments = split(resId, "/")
 | extend resType = strcat(tostring(segments[6]), "/", tostring(segments[7]))
+| where array_length(segments) == 9 or (array_length(segments) == 11 and resType == "microsoft.sql/servers" and tostring(segments[9]) == "databases")
 | where resType in ("microsoft.compute/virtualmachines",
     "microsoft.sql/servers", "microsoft.sql/managedinstances",
     "microsoft.web/sites", "microsoft.web/serverfarms",
@@ -277,14 +212,18 @@ AzureActivity
     resType startswith "microsoft.sql/", "SQL DB",
     resType startswith "microsoft.web/", "Web Apps",
     resType contains "storageaccounts", "Storage", "Other")
-| lookup kind=leftouter resolvedCause on CorrelationId
-| extend FinalCause = iif(isempty(ResolvedCause), cause, ResolvedCause)
 | summarize
-    Events = count(),
-    ImpactStart = min(TimeGenerated),
-    ImpactEnd = max(TimeGenerated),
-    DurationMin = datetime_diff('minute', max(TimeGenerated), min(TimeGenerated))
-  by CorrelationId, resId, subId, ServiceCategory, FinalCause
+    Events=countif(availState =~ "Unavailable"),
+    UserEvents=countif(cause =~ "UserInitiated"),
+    ImpactStart=minif(TimeGenerated, availState =~ "Unavailable"),
+    LastDown=maxif(TimeGenerated, availState =~ "Unavailable"),
+    FirstRecovery=minif(TimeGenerated, availState =~ "Available"),
+    FinalCause=take_anyif(cause, isnotempty(cause) and cause !~ "Unknown")
+  by CorrelationId, resId, subId, ServiceCategory
+| where Events > 0 and UserEvents == 0
+| extend ImpactEnd=iff(isnotempty(CorrelationId) and FirstRecovery > LastDown, FirstRecovery, datetime(null))
+| extend DurationMin=datetime_diff('second', ImpactEnd, ImpactStart) / 60.0
+| project CorrelationId, resId, subId, ServiceCategory, Events, ImpactStart, ImpactEnd, DurationMin, cause=FinalCause
 | order by DurationMin desc
 ```
 
@@ -292,24 +231,24 @@ AzureActivity
 
 ```kql
 AzureActivity
+| where TimeGenerated >= ago(365d) and SubscriptionId in~ ("<sub1>", "<sub2>", ...)
 | where CategoryValue == "Administrative"
 | where OperationNameValue in~ (
     "Microsoft.Compute/virtualMachines/deallocate/action",
     "Microsoft.Compute/virtualMachines/powerOff/action")
 | where ActivityStatusValue == "Success"
-| project resId = tolower(_ResourceId),
-    DeallocTime = TimeGenerated,
-    Caller = Caller
+| project resId = tolower(_ResourceId), DeallocTime = TimeGenerated
 | distinct resId, DeallocTime
 | order by resId asc, DeallocTime asc
 ```
 
-### Step 4e — Tag lookup (Resource Graph)
+### Step 4e — Resource-to-cell lookup (Resource Graph)
 
 ```bash
 az graph query -q "Resources
 | where type in~ ('microsoft.compute/virtualmachines','microsoft.compute/virtualmachinescalesets','microsoft.sql/servers/databases','microsoft.sql/servers','microsoft.sql/managedinstances','microsoft.web/sites','microsoft.web/serverfarms','microsoft.storage/storageaccounts')
-| project id, name, resourceGroup, location, tags
+| extend ServiceCategory = case(type startswith 'microsoft.compute/', 'Compute', type startswith 'microsoft.sql/', 'SQL DB', type startswith 'microsoft.web/', 'Web Apps', 'Storage')
+| project id, name, resourceGroup, location, ServiceCategory
 | order by id asc" --subscriptions $SUBS --first 1000 -o json
 ```
 
@@ -317,8 +256,15 @@ Page with skip tokens if >1000 rows.
 
 ## Step 5 — Compute availability (run verbatim)
 
-Run via `ExecutePythonCode`. Assign the JSON `data` arrays from previous steps
-to the input variables — change **nothing else**.
+Use a fresh private working directory. Save `sla-inputs.json` with the actual
+JSON arrays `count_rows` (1), `health_rows` (2), `incident_rows` (3),
+`history_rows` (4), `impacted_detail` (4c), `deallocate_events` (4d),
+`vm_tags` (4e; no tag values) and `HISTORY_START` (UTC string or null),
+`HISTORY_AVAILABLE` (boolean) and `WINDOW_END` (the UTC query cutoff, not
+the time the report is rendered). Use empty arrays for unavailable history only
+with the coverage flag false. Keep data out of executable code. Extract the
+single Python block below unchanged and run it with `python3` via `RunInTerminal`
+or `ExecutePythonCode` where it can access the same files.
 
 Availability formula per (region, category, month) cell:
 
@@ -326,8 +272,8 @@ Availability formula per (region, category, month) cell:
 Availability % = (FleetMinutes - DowntimeMinutes) / FleetMinutes * 100
 ```
 
-where `DowntimeMinutes` = sum of per-incident `DurationMin` from filtered
-Step 4c data, and `FleetMinutes` = `resource_count * minutes_in_month`.
+where `DowntimeMinutes` counts the portion of each paired interval in the cell
+and `FleetMinutes` uses only the elapsed portion of the covered month.
 
 The deallocate filter runs **before** the availability calculation so SLA
 Overview, heatmap, and Section 5 all use the same filtered dataset.
@@ -335,26 +281,24 @@ Overview, heatmap, and Section 5 all use the same filtered dataset.
 ```python
 # ============================================================
 # SLA availability report — DETERMINISTIC. Do not edit logic.
-# Paste the data arrays from each step below, then run.
+# Run in a private directory containing the collected JSON input.
 # ============================================================
 from datetime import datetime, timezone, timedelta
 import calendar
+import json
 
-# --- INPUTS ---
-count_rows    = []   # Step 1: {location, ServiceCategory, ResourceCount}
-health_rows   = []   # Step 2: {location, ServiceCategory, availabilityState, ...}
-incident_rows = []   # Step 3: {name, Title, ImpactStartTime, ImpactMitigationTime, impactedServices, ...}
-impacted_detail = [] # Step 4c: {resId, subId, ServiceCategory, cause, Events, ImpactStart, ImpactEnd, DurationMin, CorrelationId}
-vm_tags       = []   # Step 4e: {id, name, resourceGroup, location, tags}
-deallocate_events = [] # Step 4d: {resId, DeallocTime}
-sub_region_map = []  # Step 4a: {subscriptionId, location, ResourceCount}
+with open("sla-inputs.json", encoding="utf-8-sig") as source:
+    inputs = json.load(source)
+count_rows = inputs["count_rows"]
+health_rows = inputs["health_rows"]
+incident_rows = inputs["incident_rows"]
+history_rows = inputs["history_rows"]
+impacted_detail = inputs["impacted_detail"]
+vm_tags = inputs["vm_tags"]
+deallocate_events = inputs["deallocate_events"]
 REPORT_MONTHS = 12   # max months (capped by HISTORY_START)
-HISTORY_START = None # ISO-8601 str or None
-HISTORY_AVAILABLE = None  # Step 4 boundary result: True if the Activity Log
-                          # returned ResourceHealth/ServiceHealth records; False
-                          # if NONE were found (diagnostic setting not enabled)
-                          # -> months render as "No data", NOT a misleading 100%.
-                          # None = unknown (treated as no history, the honest default).
+HISTORY_START = inputs["HISTORY_START"]
+HISTORY_AVAILABLE = inputs["HISTORY_AVAILABLE"]
 
 CATEGORIES   = ["Compute", "SQL DB", "Web Apps", "Storage"]
 SVC_KEYWORDS  = {
@@ -393,36 +337,44 @@ def incident_regions(inc):
                 if name: out.add(norm_region(name))
     return out
 
-now = datetime.now(timezone.utc)
-_hist = None
-if HISTORY_START:
+def utc(value):
     try:
-        _hist = datetime.fromisoformat(str(HISTORY_START).replace("Z", "+00:00"))
-        if _hist.tzinfo is None: _hist = _hist.replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
-        _hist = None
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
-if _hist is not None:
-    hist_months = (now.year - _hist.year) * 12 + (now.month - _hist.month) + 1
+now = datetime.now(timezone.utc)
+cutoff = utc(inputs["WINDOW_END"])
+if not cutoff or cutoff > now:
+    raise ValueError("Expected a valid, elapsed UTC query cutoff")
+tag_map = {t["id"].lower(): t for t in vm_tags}
+covered = set()
+first_seen = {}
+for row in history_rows:
+    rid = row["resId"].lower()
+    if rid not in tag_map: continue
+    stamp = utc(row.get("HistoryStart"))
+    if not stamp or stamp > cutoff or stamp.strftime("%Y-%m") != row["mo"]:
+        raise ValueError("Missing or inconsistent Resource Health month boundary")
+    covered.add((rid, row["mo"]))
+    first_seen[rid] = min(first_seen.get(rid, stamp), stamp)
+
+_hist = utc(HISTORY_START)
+NO_HISTORY = HISTORY_AVAILABLE is not True or not covered or _hist is None or _hist >= cutoff
+last = cutoff - timedelta(microseconds=1)
+if not NO_HISTORY:
+    _hist = max(_hist, min(first_seen.values()))
+    hist_months = (last.year - _hist.year) * 12 + (last.month - _hist.month) + 1
     REPORT_MONTHS = min(REPORT_MONTHS, max(1, hist_months))
 
-# NO_HISTORY: there is NO durable Resource Health history to measure against --
-# either diagnostics were flagged disabled (HISTORY_AVAILABLE False) or no history
-# boundary was found at all. Without history we CANNOT measure availability, so
-# every month renders as "No data" (never a misleading 100%). Honest default:
-# unless a boundary was found (_hist set) or history was explicitly confirmed.
-NO_HISTORY = (HISTORY_AVAILABLE is False) or (HISTORY_AVAILABLE is not True and _hist is None)
-
 months = []
-y, m = now.year, now.month
+y, m = last.year, last.month
 for _ in range(REPORT_MONTHS):
     months.append((y, m)); m -= 1
     if m == 0: m = 12; y -= 1
 months.reverse()
 month_labels = [f"{calendar.month_abbr[m]} {y}" for (y, m) in months]
-
-def month_minutes(y, m):
-    return calendar.monthrange(y, m)[1] * 24 * 60
 
 counts = {}
 for r in count_rows:
@@ -430,28 +382,12 @@ for r in count_rows:
     counts[k] = counts.get(k, 0) + int(r["ResourceCount"])
 regions = sorted({loc for (loc, _) in counts})
 
-_sub_region_total = {}
-for sr in sub_region_map:
-    sid = sr.get("subscriptionId", "").lower()
-    _sub_region_total[sid] = _sub_region_total.get(sid, 0) + int(sr.get("ResourceCount", 0))
-_sub_primary = {}
-for sr in sub_region_map:
-    sid = sr.get("subscriptionId", "").lower()
-    loc = norm_region(sr.get("location", ""))
-    cnt = int(sr.get("ResourceCount", 0))
-    if sid not in _sub_primary or cnt > _sub_primary[sid][1]:
-        _sub_primary[sid] = (loc, cnt)
-
-tag_map = {}
-for t in vm_tags:
-    tag_map[t.get("id", "").lower()] = t
-
-def _get_location(resId, subId):
-    t = tag_map.get(resId.lower(), {})
-    loc = t.get("location", "")
-    if loc: return norm_region(loc)
-    pr = _sub_primary.get(subId.lower())
-    return pr[0] if pr else ""
+members = {}
+for rid, t in tag_map.items():
+    members.setdefault((norm_region(t["location"]), t["ServiceCategory"]), set()).add(rid)
+for row in health_rows:
+    if not row.get("location"):
+        row["location"] = tag_map.get(row["resourceId"].lower(), {}).get("location")
 
 seen, incidents = set(), []
 for inc in incident_rows:
@@ -487,37 +423,39 @@ for d in impacted_detail:
 impacted_detail = _filtered_detail
 
 # --- PER-MONTH DOWNTIME ---
-monthly_downtime = {}
+intervals = {}
+unpaired = 0
 for d in impacted_detail:
-    rid = d.get("resId", "").lower()
-    sub = d.get("subId", "")
-    cat = d.get("ServiceCategory", "")
-    dur = int(d.get("DurationMin", 0))
-    start_str = str(d.get("ImpactStart", ""))
-    try:
-        if 'T' in start_str:
-            _dt = datetime.fromisoformat(start_str.split('+')[0].replace('Z',''))
-        else:
-            _dt = datetime.strptime(start_str[:10], "%Y-%m-%d")
-        mo_y, mo_m = _dt.year, _dt.month
-    except (ValueError, IndexError):
-        continue
-    region = _get_location(rid, sub)
-    if not region: continue
-    key = (region, cat, mo_y, mo_m)
-    monthly_downtime[key] = monthly_downtime.get(key, 0) + dur
+    start, end = utc(d.get("ImpactStart")), utc(d.get("ImpactEnd"))
+    if start is None or end is None or end <= start or not d.get("CorrelationId"):
+        end = None
+        unpaired += 1
+    d["DurationMin"] = round((end - start).total_seconds() / 60, 2) if end else None
+    intervals.setdefault(d["resId"].lower(), []).append((start, end))
 
 def availability(region, cat, y, mo):
     rc = counts.get((region, cat), 0)
-    if rc == 0: return None
-    fleet_min = rc * month_minutes(y, mo)
-    down = monthly_downtime.get((region, cat, y, mo), 0)
-    return max(0.0, ((fleet_min - down) / fleet_min) * 100)
-
-def has_history(y, mo):
-    if _hist is None: return True
-    m_end = datetime(y, mo, calendar.monthrange(y, mo)[1], 23, 59, tzinfo=timezone.utc)
-    return m_end >= _hist
+    ids = members.get((region, cat), set())
+    if NO_HISTORY or not rc or len(ids) != rc: return None
+    month = datetime(y, mo, 1, tzinfo=timezone.utc)
+    if not all((rid, month.strftime("%Y-%m")) in covered for rid in ids): return None
+    left = max(month, _hist, max(first_seen[rid] for rid in ids))
+    right = min(month + timedelta(days=calendar.monthrange(y, mo)[1]), cutoff)
+    if right <= left: return None
+    down = 0
+    for rid in ids:
+        spans = []
+        for start, end in intervals.get(rid, []):
+            if start is None: return None
+            if start >= right: continue
+            if end is None: return None
+            if end > left: spans.append((max(start, left), min(end, right)))
+        # Count overlapping outage windows on the same resource only once.
+        cursor = left
+        for start, end in sorted(spans):
+            down += max(0, (end - max(cursor, start)).total_seconds())
+            cursor = max(cursor, end)
+    return 100 * (1 - down / (rc * (right - left).total_seconds()))
 
 SLA_BANDS = [
     (99.9, 0, "\U0001F7E2", "#2E7D32", ">=99.9% (no credit)"),
@@ -541,22 +479,19 @@ def band(p):
 
 # --- SECTION 1: SLA Overview ---
 print("> **Estimation only -- not an official SLA measurement.** Validate against your own monitoring.\n")
-print(f"_Reporting window: {month_labels[0]} -- {month_labels[-1]} . Regions: {len(regions)} . Generated: {now:%Y-%m-%d %H:%M UTC}_\n")
-if _hist is not None:
-    print(f"_Resource Health history begins {_hist:%Y-%m-%d}. Report window limited to {REPORT_MONTHS} measured months._\n")
+print(f"_Reporting window: {month_labels[0]} -- {month_labels[-1]} . Cutoff: {cutoff:%Y-%m-%d %H:%M UTC} . Regions: {len(regions)} . Generated: {now:%Y-%m-%d %H:%M UTC}_\n")
+if not NO_HISTORY:
+    print(f"_Resource Health records start {_hist:%Y-%m-%d %H:%M UTC}. Estimates require monthly records for every counted resource, not continuous monitoring._\n")
 if NO_HISTORY:
-    print("> **\u26a0\ufe0f No Resource Health history available.** No `ResourceHealth` / `ServiceHealth` "
-          "records were found in the Activity Log, so per-month availability **cannot be measured** "
-          "and is shown as **No data** \u2014 it is **not** assumed to be 100%. **Action required:** enable a "
-          "subscription-level **diagnostic setting** routing `ResourceHealth` and `ServiceHealth` to a "
-          "Log Analytics workspace (command in **Health Timeline** below). Future reports will then show "
-          "measured availability as history accrues._\n")
+    print("> **No verified Resource Health history.** Check workspace, export, permissions, time range and retention. Missing data is not uptime.\n")
+print(f"_Snapshot: {len(health_rows)} status rows; {sum(not r.get('location') for r in health_rows)} without a location. Unpaired intervals: {unpaired}._\n")
 print("_Legend: \U0001F7E2 >=99.9% no credit . \U0001F7E1 <99.9% 10% . \U0001F7E0 <99% 25% . \U0001F534 <95% 100% . N/A no resources . \U0001F537 No data (history not collected)_\n")
 print("## 1. SLA Overview\n")
 hdr = ["Region", "Service", "Resource Count"] + month_labels
 print("| " + " | ".join(hdr) + " |")
 print("|" + "---|" * len(hdr))
 breaches = []
+measured = 0
 for region in regions:
     for cat in CATEGORIES:
         rc = counts.get((region, cat), 0)
@@ -565,10 +500,11 @@ for region in regions:
             if rc == 0:
                 cells.append("N/A")
                 continue
-            if NO_HISTORY or not has_history(yy, mm):
-                cells.append("No data")  # no collected history -> not assessed (NOT assumed 100%)
-                continue
             p = availability(region, cat, yy, mm)
+            if p is None:
+                cells.append("No data")
+                continue
+            measured += 1
             cells.append(band(p))
             if p is not None and p < 99.9:
                 breaches.append((region, cat, f"{calendar.month_abbr[mm]} {yy}", p))
@@ -590,19 +526,12 @@ else:
 
 # --- SECTION 3: Health Timeline ---
 print("\n## 3. Health Timeline (full window)\n")
-if NO_HISTORY:
-    print("Availability could not be measured \u2014 no Resource Health history is being collected.\n")
-    print("**Action required:** enable a subscription-level diagnostic setting so future reports can measure availability and detect SLA-credit breaches:\n")
-    print("```bash")
-    print("az monitor diagnostic-settings subscription create \\")
-    print("  --name sla-resourcehealth \\")
-    print("  --location <region> \\")
-    print("  --workspace \"<workspace-resource-id>\" \\")
-    print("  --subscription <subscription-id> \\")
-    print("  --logs '[{\"category\":\"ResourceHealth\",\"enabled\":true},{\"category\":\"ServiceHealth\",\"enabled\":true}]'")
-    print("```")
+if not regions:
+    print("No in-scope resources.")
+elif not measured:
+    print("Insufficient coverage to estimate availability. No SLA conclusion.")
 elif not breaches:
-    print("All in-scope regions and services met the 99.9% SLA threshold (no service credit due).")
+    print("No measured cell was below 99.9%. Unassessed cells are excluded.")
 else:
     print("Cells below 99.9% (SLA service credit may apply):\n")
     for region, cat, label, p in breaches:
@@ -617,12 +546,10 @@ for region in regions:
         for (yy, mm) in months:
             if rc == 0:
                 pct_row.append(None); band_row.append(None)
-            elif NO_HISTORY or not has_history(yy, mm):
-                pct_row.append(None); band_row.append(NODATA_INDEX)
             else:
                 p = availability(region, cat, yy, mm)
                 pct_row.append(round(p, 4) if p is not None else None)
-                band_row.append(band_index(p) if p is not None else None)
+                band_row.append(band_index(p) if p is not None else NODATA_INDEX)
         heatmap_rows.append(f"{region} / {cat} ({rc})")
         heatmap_pct.append(pct_row)
         heatmap_band.append(band_row)
@@ -649,7 +576,11 @@ Z = np.ma.masked_invalid(np.array(
 fig_w = max(8.0, 0.95 * ncols + 3.0)
 fig_h = max(2.5, 0.55 * nrows + 2.0)
 fig, ax = plt.subplots(figsize=(fig_w, fig_h))
-ax.imshow(Z, aspect="auto", cmap=band_cmap, norm=band_norm)
+if nrows:
+    ax.imshow(Z, aspect="auto", cmap=band_cmap, norm=band_norm)
+else:
+    ax.set_axis_off()
+    ax.text(0.5, 0.5, "No in-scope resources", ha="center", va="center")
 
 ax.set_xticks(range(ncols))
 ax.set_xticklabels(month_labels, rotation=45, ha="right", fontsize=8)
@@ -684,8 +615,8 @@ legend_handles = [Patch(facecolor=b[3], label=b[4]) for b in SLA_BANDS] + \
 ax.legend(handles=legend_handles, loc="upper center", bbox_to_anchor=(0.5, -0.22),
           ncol=6, fontsize=7, frameon=False)
 
-import os, tempfile
-HEATMAP_PNG = os.path.join(tempfile.gettempdir(), "sla_availability_heatmap.png")
+import os
+HEATMAP_PNG = os.path.abspath("sla_availability_heatmap.png")
 fig.savefig(HEATMAP_PNG, dpi=150, bbox_inches="tight")
 plt.close(fig)
 print("\n## 4. Heatmap\n")
@@ -720,15 +651,15 @@ if impacted_detail:
             "cause": d.get("cause", ""),
             "events": int(d.get("Events", 0)),
             "start": str(d.get("ImpactStart", ""))[:19],
-            "end": str(d.get("ImpactEnd", ""))[:19],
-            "dur": int(d.get("DurationMin", 0)),
+            "end": str(d.get("ImpactEnd") or "")[:19],
+            "dur": d["DurationMin"],
             "incident_id": d.get("CorrelationId", ""),
         })
-    rows_out.sort(key=lambda r: -r["dur"])
+    rows_out.sort(key=lambda r: -(r["dur"] or 0))
 
     # Write the downloadable CSV of ALL impacted resources.
     import csv
-    CSV_PATH = os.path.join(tempfile.gettempdir(), "sla_impacted_resources.csv")
+    CSV_PATH = os.path.abspath("sla_impacted_resources.csv")
     with open(CSV_PATH, "w", newline="", encoding="utf-8") as _f:
         _w = csv.writer(_f)
         _w.writerow(["Name", "ResourceId", "ResourceGroup", "SubscriptionId",
@@ -743,6 +674,7 @@ if impacted_detail:
     # Top 10 resources by TOTAL downtime (aggregated across their incidents).
     per_res = {}
     for r in rows_out:
+        if r["dur"] is None: continue
         a = per_res.get(r["resId"])
         if a is None:
             a = {"name": r["name"], "rg": r["rg"], "sub": r["sub"],
@@ -758,7 +690,7 @@ if impacted_detail:
         if r["end"] and r["end"] > a["end"]: a["end"] = r["end"]
     top10 = sorted(per_res.values(), key=lambda x: -x["dur"])[:10]
 
-    print("### Top 10 impacted resources by total downtime\n")
+    print("### Top 10 impacted resources by known incident minutes (unpaired intervals excluded)\n")
     print("| # | Resource | Resource Group | Subscription | Category | Reason(s) | Incidents | Total Downtime (min) | First Impact (UTC) | Last Impact (UTC) |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     for n, a in enumerate(top10, 1):
@@ -772,7 +704,7 @@ if impacted_detail:
     print("_CSV columns: Name, ResourceId, ResourceGroup, SubscriptionId, ServiceCategory, Reason, Events, ImpactStartUTC, ImpactEndUTC, DurationMinutes, IncidentId._")
 else:
     print("\n## 5. Impacted Resource Detail\n")
-    print("_No impacted resource detail available. Run Step 4c to populate._")
+    print("_No incident rows to export; no CSV was generated._")
 ```
 
 ## Step 5b — Accuracy rubberduck of the Top 10 (cross-check with utilization metrics)
@@ -836,7 +768,8 @@ Attach the heatmap PNG at the top of the report. Do **not** call `PlotHeatmap`
 (wrong palette, alphabetical column sort). The script renders the heatmap with
 correct SLA-credit-tier colours and chronological months.
 
-The script also writes a **downloadable CSV** of all impacted resources
+If Step 4c has retained incidents, the script also writes a **downloadable CSV**
+of impacted resources (blank duration means recovery was not confirmed)
 (`sla_impacted_resources.csv`, path printed in Section 5). **Attach that CSV**
 to the report alongside the heatmap PNG.
 

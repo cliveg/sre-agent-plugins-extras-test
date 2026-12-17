@@ -53,7 +53,7 @@ sre-agent-plugins-extras/
 | [Azure Network Health (restricted prototype)](plugins/azure-network-health) | Reliability | No-IaC network configuration triage with separate observation/assessment JSON, six versioned checks and deterministic reports. Uses a development transport for lossless native-read results; does not change resources or execute deep diagnostics. |
 | [Azure Tag Governance](plugins/azure-tag-governance) | Governance | Builds an evidence-backed tag and basic naming profile from read-only Azure evidence, evaluates a frozen profile deterministically, and publishes immutable run bundles without changing resources. |
 | [SLA Reporting](plugins/sla-reporting) | Reliability | Estimates Azure availability/SLA per region, service, and month from real-world Resource Health; renders an SLA service-credit heatmap; lists Service Health incidents for context. |
-| [Azure VM Migration Pre-Assessment](plugins/vm-migration-preassessment) | Reliability | Runs governed AzVMTools Deep preflight through a private GitHub Actions runner and produces a scoped change plan without migration actions. |
+| [Azure VM Migration Pre-Assessment](plugins/vm-migration-preassessment) | Reliability | Assesses one approved Windows VM natively or runs AzVMTools Deep through a private GitHub Actions runner, without migrating. |
 | [WARA Reliability Assessment](plugins/wara-assessment) | Reliability | Runs Microsoft's Well-Architected Reliability Assessment one scope at a time (works in restricted-egress SRE Agent sandboxes), keeps run provenance, and produces a prioritized findings report with month-over-month deltas. Read-only. |
 
 ## Quick start (easiest path — no clone)

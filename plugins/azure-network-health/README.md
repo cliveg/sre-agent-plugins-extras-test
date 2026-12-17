@@ -43,12 +43,13 @@ overhead. Its assessment hash binds those exact bytes. Historical serializers
 and the 5 MiB/member, 64 KiB/manifest and 20 MiB/bundle limits are unchanged;
 oversized inputs or outputs still fail rather than being trimmed.
 
-The user needs no host tools. Python/jsonschema/JMESPath and existing PowerShell/
+The user needs no host tools. Python/jsonschema and existing PowerShell/
 Az.Accounts run in the agent; dependencies are not automatically installed.
-For this approved lab iteration, only missing WARA-pinned Az.Accounts 3.0.4
-and JMESPath 1.1.0 were restored into private runtime caches after explicit
-approval. No global Python packages, CLI extensions, workloads, roles, logging,
-memory or schedules were changed by that prerequisite operation.
+The 0.21.3 candidate uses explicit Python projections for the six DNS, three
+service and four perimeter ARM responses. No JMESPath install or private Python
+cache is needed. JMESPath remains a development dependency to test equivalence
+with the unchanged catalog queries. Earlier lab prerequisites are recorded in
+[runtime validation](runtime-validation.md).
 
 **0.20.0 predecessor acceptance:** the existing evidence-capture skill routes retained
 snapshots to the offline public-source restriction companion and supports its
