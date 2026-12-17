@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from azure.core.credentials import AccessToken
@@ -50,18 +51,20 @@ class ColdWorkspaceTests(unittest.TestCase):
         self.subscription = {"tenantId": TENANT, "subscriptionId": SUB, "state": "Enabled"}
         self.requests = []
         self.replies = [(200, self.subscription)]
-        popen = subprocess.Popen
 
         def cold_shell(args, **kwargs):
             # A child pwsh normally restores the user's module paths at startup.
             self.assertEqual(args[:3], ["pwsh", "-NoProfile", "-File"])
             command = " ".join(part if part.startswith("-") else "'" + part.replace("'", "''") + "'"
                                for part in args[3:])
-            return popen(["pwsh", "-NoProfile", "-NonInteractive", "-Command",
-                          "$env:PSModulePath = Join-Path $PSHOME 'Modules'; & " + command],
-                         env={**os.environ, "WARA_CACHE": str(self.root / "empty")}, **kwargs)
+            return subprocess.Popen(["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+                                     "$env:PSModulePath = Join-Path $PSHOME 'Modules'; & " + command],
+                                    env={**os.environ, "WARA_CACHE": str(self.root / "empty")}, **kwargs)
 
-        for mock in (patch.object(subprocess, "Popen", side_effect=cold_shell),
+        # Only intercept the reader. Azure Identity can call uname during import.
+        shell = SimpleNamespace(Popen=cold_shell, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL,
+                                TimeoutExpired=subprocess.TimeoutExpired)
+        for mock in (patch.object(capture, "subprocess", shell),
                      patch.object(RequestsTransport, "send", side_effect=self.send)):
             mock.start()
             self.addCleanup(mock.stop)
