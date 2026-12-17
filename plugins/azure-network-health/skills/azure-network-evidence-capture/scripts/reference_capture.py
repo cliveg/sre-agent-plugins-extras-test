@@ -224,6 +224,7 @@ def capture(reader: Reader, tenant: str, subscription: str, client: str, source_
                 raise capture_core.UnconfirmedRead("Reference response outcome is unconfirmed; explicit retry approval is required")
             context = capture_core.validate_context(reader.context(), approved)
             original_context = ef.decode(ef.read_member(work / "context.json"))
+            capture_core.check_resume_transport(capture_core.validate_context(original_context, approved), context)
         else:
             context = capture_core.validate_context(reader.context(), approved)
             original_context = context

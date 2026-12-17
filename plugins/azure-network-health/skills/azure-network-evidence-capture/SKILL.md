@@ -1,7 +1,7 @@
 ---
 name: azure-network-evidence-capture
 description: |
-  Capture reviewed Azure configuration and change/health history, preferring verified Log Analytics AzureActivity. Supply reference-led comprehensive networking reports, public-source reviews, offline timelines and comparisons. Preserve source evidence and unknowns; verify and publish privately. Acquisition uses existing in-agent identity. Offline processing needs no Azure access or user-host tools; no logging changes, silent fallback or causal claims.
+  Capture reviewed Azure configuration and change/health history, preferring verified Log Analytics AzureActivity. Use the installed Python Azure SDK for managed-identity REST reads when Az.Accounts is absent. Supply comprehensive networking reports, public-source reviews, offline timelines and comparisons. Preserve evidence and unknowns; no logging changes, silent source fallback or causal claims.
 tools:
   - RunInTerminal
   - ReadFile
@@ -9,6 +9,8 @@ tools:
 ---
 
 # Azure Network Evidence Capture
+
+Package **0.21.4**. Missing Az.Accounts alone is **not a blocker**.
 
 Capture evidence before interpretation. Use this skill for reusable configuration
 snapshots and the explicitly selected offline processors, not connectivity or
@@ -33,21 +35,37 @@ adds explicit assessment coverage, not a global health score.
 
 ## 1. Establish scope and prerequisites
 
-For acquisition, obtain the actual tenant, one approved subscription, existing managed-identity
-client ID, a new capture UUID, and a private workspace output directory. Use
-supplied configuration or private memory; confirm ambiguity rather than taking
-default subscriptions, identities or repository names.
+For acquisition, establish the approved tenant, one subscription and the client
+ID of the agent's configured user-assigned managed identity. Use verified agent
+configuration or explicit approved inputs, not a principal ID or the internal
+system identity. Confirm any ambiguity. For capture, use a new UUID and a
+private workspace output directory. Only history needs a UTC window. Only
+explicit publication needs Git and an approved private destination.
 
 Supported families are Storage Accounts, Key Vault vaults, Container Registries,
 Log Analytics workspaces and their NSP/AMPLS configuration. References outside
 collected parents remain references; they do not authorize additional reads.
 Azure Monitor workspaces are not Log Analytics workspaces.
 
-Use the **workspace RunInTerminal** runtime with Python 3.10+, PowerShell 7.2+,
-an existing Az.Accounts module and Git for publication. WARA's existing module cache
-is supported. Network-blocked Code Interpreter is not this runtime. Stop if
-prerequisites or managed identity are unavailable; do not install packages, use
-interactive login, transfer host credentials or grant roles.
+Use **workspace RunInTerminal**, Python 3.10+ and PowerShell 7.2+. Run the
+installed Python commands unchanged. They use existing Az.Accounts (including
+the WARA cache) or, only when absent, preinstalled `azure-identity` and
+`azure-core` via `scripts/managed_identity_rest.py`. Do not require WARA,
+install packages, log in interactively, transfer credentials or grant roles.
+If neither provider works, report the exact prerequisite failure and stop.
+Never switch identity or evidence source on failure.
+
+For a prerequisite-only request, run the following instead of collecting data:
+
+```bash
+python3 -B <skill-dir>/scripts/network_capture.py check-runtime \
+  --tenant-id <tenant-uuid> --subscription-id <subscription-uuid> \
+  --managed-identity-client-id <approved-user-assigned-client-uuid>
+```
+
+Expect exit 0 and `verified-identity-context`. This checks identity and scope,
+not inventory coverage or workspace access. Normal live commands already check
+the runtime; do not run this as an extra step on every capture.
 
 Locate this installed skill's actual supporting-file directory. Required files:
 `scripts/network_capture.py`, `arm_reader.ps1`, `configuration_profile.py`,

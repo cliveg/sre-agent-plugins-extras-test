@@ -54,7 +54,7 @@ sre-agent-plugins-extras/
 
 | Plugin | Category | Description |
 |--------|----------|-------------|
-| [Azure Network Health (restricted prototype)](plugins/azure-network-health) | Reliability | No-IaC network configuration triage with separate observation/assessment JSON, six versioned checks and deterministic reports. Uses a development transport for lossless native-read results; does not change resources or execute deep diagnostics. |
+| [Azure Network Health (restricted prototype)](plugins/azure-network-health) | Reliability | Read-only configuration discovery, existing history and verified reports. [Fresh workspaces](plugins/azure-network-health/README.md#fresh-sre-agent-workspaces-0214) can use the preinstalled Python Azure SDK without Az.Accounts or a prior WARA run. |
 | [Azure Tag Governance](plugins/azure-tag-governance) | Governance | Builds an evidence-backed tag and basic naming profile from read-only Azure evidence, evaluates a frozen profile deterministically, and publishes immutable run bundles without changing resources. |
 | [SLA Reporting](plugins/sla-reporting) | Reliability | Estimates Azure availability/SLA per region, service, and month from real-world Resource Health; renders an SLA service-credit heatmap; lists Service Health incidents for context. |
 | [Azure VM Migration Pre-Assessment](plugins/vm-migration-preassessment) | Reliability | Assesses one approved Windows VM natively or runs AzVMTools Deep through a private GitHub Actions runner, without migrating. |

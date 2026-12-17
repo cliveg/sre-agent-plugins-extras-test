@@ -49,7 +49,7 @@ try {
             $allowed.Add(@{ pattern = $parent + '/' + [regex]::Escape($parts[-1]) + '$'; version = $entry[1] })
         }
     }
-    Write-ReadIdentity $TenantId $SubscriptionId $ManagedIdentityClientId
+    Write-ReadIdentity $TenantId $SubscriptionId $ManagedIdentityClientId $context
 } catch {
     Write-Reply @{ status = 'failed'; code = 'ManagedIdentityRuntimeUnavailable' }
     exit 2

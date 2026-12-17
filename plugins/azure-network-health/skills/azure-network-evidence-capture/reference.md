@@ -364,8 +364,16 @@ The collector reuses the installed ARM reader in explicit reference-profile
 mode. GET paths/APIs are allowlisted; POST is limited to read-only Resource
 Graph with one approved subscription. No Azure CLI extension, interactive login,
 host credentials, identity substitution or role grant is required. Runtime
-dependencies are declared, not bootstrapped. The reader reuses the WARA-pinned
-Az.Accounts cache. The thirteen direct ARM projections use explicit Python
+dependencies are declared, not bootstrapped. PowerShell validates the same
+requests with either provider. If Az.Accounts is absent from the module path
+and WARA cache, `managed_identity_rest.py` uses the preinstalled Python Azure
+SDK with the explicit client ID. One ARM subscription metadata GET must match
+the tenant, subscription and Enabled state. The SDK uses separate ARM and Logs
+audiences; workspace queries still require verified workspace metadata and
+fixed KQL. Credential failures do not trigger a provider or identity change.
+An unfinished capture must resume on its original transport.
+
+The thirteen direct ARM projections use explicit Python
 selectors. Catalog query text remains part of the command and replay contract;
 the reader does not execute it.
 

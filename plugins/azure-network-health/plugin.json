@@ -1,8 +1,8 @@
 {
   "id": "azure-network-health",
   "name": "Azure Network Health Assessment (Restricted Prototype)",
-  "version": "0.21.3",
-  "description": "Reference-led read-only Azure network assessment adapting Usman Mahmood's reporting and Network Desk specialist procedures. Hostless scoped evidence, contextual NSG/ingress review, topology/routing/Private DNS/firewall/hybrid coverage, recorded context and guarded private reports.",
+  "version": "0.21.4",
+  "description": "Read-only Azure network assessment adapting Usman Mahmood's reporting and Network Desk specialist procedures. Scoped evidence and private reports using existing Az.Accounts or managed-identity REST through the preinstalled Python Azure SDK.",
   "author": {
     "name": "Clive Graven"
   },
@@ -18,7 +18,7 @@
     {
       "name": "azure-network-evidence-capture",
       "path": "skills/azure-network-evidence-capture/SKILL.md",
-      "description": "Capture scoped evidence for reference-led comprehensive networking reports and PaaS public-source review, preferring Log Analytics AzureActivity for history. Build verified reviews, timelines and comparisons, preserve source windows/unknowns and publish privately. No logging changes, silent fallback or causal claims.",
+      "description": "Capture configuration and existing history with the approved managed identity. Use installed Python Azure SDK REST when Az.Accounts is absent. Verify evidence, timelines and comparisons offline. No logging changes or silent source fallback.",
       "tools": ["RunInTerminal", "ReadFile", "SearchMemory"]
     }
   ]

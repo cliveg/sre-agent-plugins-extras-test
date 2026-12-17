@@ -512,7 +512,9 @@ def capture(reader: Reader, source: str, tenant: str, subscription: str, client:
         if state["pending"] is not None and not (evidence / page_name(ef.integer(progress["page"]))).exists() and not retry_unconfirmed:
             raise snapshot.UnconfirmedRead("Unconfirmed history read requires explicit --retry-unconfirmed; no query sent")
         context = snapshot.validate_context(reader.context(), approved)
-        if snapshot.CONTEXT not in documents:
+        if snapshot.CONTEXT in documents:
+            snapshot.check_resume_transport(documents[snapshot.CONTEXT], context)
+        else:
             data = ef.encoded(context)
             ef.immutable_file(evidence / snapshot.CONTEXT, data)
             ef.array(progress["members"]).append(ef.descriptor(snapshot.CONTEXT, data))

@@ -1,1 +1,3 @@
 jsonschema>=4.23,<5
+# Live readers use existing Az.Accounts or, when absent, the preinstalled
+# azure-identity and azure-core packages. Offline replay needs neither.

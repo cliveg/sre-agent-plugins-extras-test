@@ -1,5 +1,23 @@
 # Azure Network Health runtime validation
 
+## Fresh workspace identity check (0.21.4, 2026-12-17 UTC)
+
+The public 0.21.3 installation had both network skills but neither Az.Accounts
+nor a populated WARA cache. The original test had run WARA first, masking the
+dependency. A separate prerequisite-only thread verified the already installed
+Python Azure Identity 1.25.3 and Azure Core 1.41.0 path with the configured
+user-assigned identity: the subscription metadata call returned HTTP 200,
+matching tenant, subscription and Enabled state. No package was installed.
+This live check tested the SDK authentication mechanism, not a deployed
+0.21.4 assessment or Log Analytics access.
+
+`tests/test_managed_identity_rest.py` exercises the packaged PowerShell policies
+with an empty module path and cache, a synthetic identity and mocked Azure HTTP
+responses. It covers scoped ARM reads and denials, Resource Graph, workspace
+binding and query audience, failure handling and offline evidence verification.
+The stored context records SDK versions instead of inventing an Az.Accounts
+version. Existing Az.Accounts evidence remains verifiable without the SDK.
+
 ## Installed reference-led comprehensive acceptance (2026-10-20 UTC)
 
 Package **0.21.2** is released and installed at

@@ -8,6 +8,30 @@
 
 ## Purpose and conclusions
 
+### 2026-12-17: no-install network reads (0.21.4)
+
+**COMPOSE** the existing scoped PowerShell request policies, configuration,
+history, workspace and reference collectors. **NEW** transport integration in
+`arm_context.ps1`, `network_capture.py` and `managed_identity_rest.py`: when
+Az.Accounts is absent, use the installed [Azure Identity client](https://learn.microsoft.com/python/api/azure-identity/azure.identity.managedidentitycredential)
+and [Azure Core pipeline](https://learn.microsoft.com/python/api/azure-core/azure.core.pipelineclient)
+with the explicit user-assigned client ID. Verify the approved subscription
+and tenant before reading evidence. Record the actual provider, retain legacy
+context verification and keep the workspace and direct Activity Log sources
+separate. This is not a new discovery method, a package installer or a change
+to the assessment criteria. WARA's existing restricted cache remains usable.
+
+Rechecked Daniel Mauser's [Network Desk](https://github.com/dmauser/network-desk/tree/4104279fa4707c24e6038b35b2779fecfdd11eea)
+(`extensions/network-desk/specialists/network-monitor/skills/dashboard-build/SKILL.md`,
+Azure Monitor Data Source; `vnet-architect/skills/migration-planner/SKILL.md`,
+inventory) and Usman Mahmood's [networking assessment agent](https://github.com/lavoizer-develop/azure-networking-agent-test-repo/tree/624bd5c3bf5bd5b8df625cc111c94531dff19148)
+(`.github/agents/azure-networking.agent.md`, Operating Workflow and Modification
+Policy). These inform identity, inventory and evidence discipline, not the
+implementation of this SDK transport. No matching runtime adapter was found
+and no upstream code was copied. Network Desk's MIT attribution remains intact.
+Usman's source has no tracked license; the 2026-10-07 project-owner-reported
+permission below is unchanged, not MIT or an independently verified grant.
+
 ### 2026-12-17: native ARM response projections (private candidate)
 
 **COMPOSE** the existing catalog 1.9.0, scoped ARM transport and evidence

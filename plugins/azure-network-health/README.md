@@ -1,6 +1,40 @@
 # Azure Network Health Assessment: restricted prototype
 
-**0.21.2 released and installed:** a reference-led comprehensive report now adapts Usman
+## Fresh SRE Agent workspaces (0.21.4)
+
+**No WARA run, module download or interactive sign-in is needed.** Update the
+Marketplace plugin on pinned agents and verify both skills and their supporting
+files are present. Live commands still use Python 3.10+ and PowerShell 7.2+;
+the comprehensive report also uses `jsonschema`. Git is only for publication.
+The same scope checks run for configuration, history and workspace queries.
+
+1. If Az.Accounts is available, including in the existing WARA module cache,
+   the reader uses it as before.
+2. If the module is absent, the reader uses the workspace's **preinstalled**
+   `azure-identity` and `azure-core` packages. The SDK authenticates the
+   configured user-assigned identity and sends the reviewed REST requests.
+   It first checks the tenant, subscription and enabled state with one
+   [subscription GET](https://learn.microsoft.com/rest/api/resources/subscriptions/get).
+3. If both options are missing, ask the operator to prepare a supported runtime.
+   A present but broken module, sign-in failure or denial never selects another
+   credential. The assessment installs nothing and grants no access.
+
+To check the runtime without collecting inventory or querying logs, ask:
+
+> Use Azure Network Evidence Capture to check the runtime only for the approved
+> subscription and tenant with the agent's configured user-assigned identity.
+> Report the transport and versions. Do not capture history or publish.
+
+The [skill](skills/azure-network-evidence-capture/SKILL.md#1-establish-scope-and-prerequisites)
+provides the `check-runtime` command. Use the identity's **client ID**, not
+its RBAC principal ID. `verified-identity-context` is not proof of workspace
+access, egress, log retention or complete subscription coverage. Supply a
+UTC window only for history; publishing is optional. Offline replay needs
+neither identity provider. See [runtime validation](runtime-validation.md).
+
+## Assessment capabilities
+
+**0.21.2 release:** a reference-led comprehensive report adapts Usman
 Mahmood's actual assessment/report specification and Network Desk Azure-only
 specialist procedures. It composes the existing core checks and adds contextual
 NSG selector/ingress review, firewall/hybrid/existing-monitoring configuration,
@@ -43,9 +77,8 @@ overhead. Its assessment hash binds those exact bytes. Historical serializers
 and the 5 MiB/member, 64 KiB/manifest and 20 MiB/bundle limits are unchanged;
 oversized inputs or outputs still fail rather than being trimmed.
 
-The user needs no host tools. Python/jsonschema and existing PowerShell/
-Az.Accounts run in the agent; dependencies are not automatically installed.
-The 0.21.3 candidate uses explicit Python projections for the six DNS, three
+The user needs no host tools. Since 0.21.3 the reader uses explicit Python
+projections for the six DNS, three
 service and four perimeter ARM responses. No JMESPath install or private Python
 cache is needed. JMESPath remains a development dependency to test equivalence
 with the unchanged catalog queries. Earlier lab prerequisites are recorded in
@@ -359,7 +392,7 @@ for exact source windows, immutable output bindings and remaining gates.
 Ask the installed skill to capture reviewed configuration for one explicitly
 approved tenant/subscription using an existing managed identity. Supply a capture
 UUID and private workspace output root. It runs through SRE Agent's existing
-workspace PowerShell/Az.Accounts and Python runtime; the user needs no local
+workspace PowerShell and Python runtime; the user needs no local
 collector, Azure CLI or host-installed tools.
 
 The new skill retains the same reviewed configuration families as the native
@@ -369,8 +402,8 @@ the native companion's catalog fingerprint and earlier capsule formats remain
 unchanged. Events, traffic, health verdicts, comparison and further resource
 families are outside this increment.
 
-The runtime requires preinstalled PowerShell 7.2+, Python 3.10+ and Az.Accounts
-(or the existing WARA module cache). Git and an authenticated connected output
+Use [one of the supported identity providers](#fresh-sre-agent-workspaces-0214).
+Git and an authenticated connected output
 clone are needed only for explicitly requested publication. Missing prerequisites
 fail clearly; no dependency installation, interactive login, grants or new
 diagnostics are performed during assessment. Authentication is process-scoped

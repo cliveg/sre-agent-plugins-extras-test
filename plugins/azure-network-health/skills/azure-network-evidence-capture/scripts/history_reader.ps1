@@ -11,8 +11,8 @@ $InformationPreference = 'SilentlyContinue'
 
 try {
     $context = Initialize-ReadIdentity $TenantId $SubscriptionId $ManagedIdentityClientId
-    $template = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'resource-changes.kql') -Raw).Trim()
-    Write-ReadIdentity $TenantId $SubscriptionId $ManagedIdentityClientId
+    $template = Read-QueryTemplate 'resource-changes.kql'
+    Write-ReadIdentity $TenantId $SubscriptionId $ManagedIdentityClientId $context
 } catch {
     Write-Reply @{ status = 'failed'; code = 'ManagedIdentityRuntimeUnavailable' }
     exit 2

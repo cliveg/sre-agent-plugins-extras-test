@@ -1,5 +1,11 @@
 {
   "schemaVersion": "1.0.0",
+  "managedIdentity": {
+    "selection": "Az.Accounts when present; otherwise azure-identity-rest",
+    "restRequires": ["azure-identity", "azure-core"],
+    "testedVersions": {"azure-identity": "1.25.3", "azure-core": "1.41.0"},
+    "bootstrapAuthorizedByDefault": false
+  },
   "azAccounts": {
     "version": "3.0.4",
     "nugetPackageUri": "https://api.nuget.org/v3-flatcontainer/az.accounts/3.0.4/az.accounts.3.0.4.nupkg",

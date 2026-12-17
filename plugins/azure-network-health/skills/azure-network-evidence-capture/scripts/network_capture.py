@@ -12,12 +12,15 @@ import tempfile
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import configuration_profile as profile
 import evidence_files as ef
+
+if TYPE_CHECKING:
+    from managed_identity_rest import ManagedIdentityRest
 
 
 PROFILE = "hostless-configuration-snapshot"
@@ -52,12 +55,20 @@ def checked_root(path: Path) -> Path:
 
 
 def validate_context(value: object, expected: ef.Record) -> ef.Record:
-    record = ef.fields(value, {*expected, "authentication", "powershellVersion", "azAccountsVersion"})
+    provider_fields = ({"transport", "azureIdentityVersion", "azureCoreVersion"}
+                       if ef.obj(value).get("transport") == "azure-identity-rest" else {"azAccountsVersion"})
+    record = ef.fields(value, {*expected, "authentication", "powershellVersion", *provider_fields})
     if any(record[key] != entry for key, entry in expected.items()) or record["authentication"] != "managedIdentity":
         raise ValueError("Managed identity context differs from approved scope")
-    ef.text(record["powershellVersion"])
-    ef.text(record["azAccountsVersion"])
+    for key in ("powershellVersion", *provider_fields):
+        if not ef.text(record[key]):
+            raise ValueError("Missing managed identity runtime version")
     return record
+
+
+def check_resume_transport(previous: ef.Record, current: ef.Record) -> None:
+    if previous.get("transport") != current.get("transport"):
+        raise ValueError("Capture transport differs from the checkpoint; restore the original runtime or start a new capture")
 
 
 def job(operation: str, subscription: str, target: str | None = None) -> ef.Record:
@@ -410,7 +421,9 @@ def capture(reader: Reader, tenant: str, subscription: str, client: str, capture
         if not resume:
             save()
         context = validate_context(reader.context(), approved)
-        if CONTEXT not in documents:
+        if CONTEXT in documents:
+            check_resume_transport(documents[CONTEXT], context)
+        else:
             content = ef.encoded(context)
             ef.immutable_file(source / CONTEXT, content)
             reference = ef.descriptor(CONTEXT, content)
@@ -522,6 +535,8 @@ class ArmBridge:
 
     def __init__(self, approved: ef.Record):
         self.approved = approved
+        self.workspaces: set[str] = set()
+        self.rest: ManagedIdentityRest | None = None
         self.process: subprocess.Popen[bytes] | None = None
         self.ready: ef.Record | None = None
         self.replies: queue.Queue[bytes | OSError] = queue.Queue()
@@ -540,9 +555,19 @@ class ArmBridge:
         ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         threading.Thread(target=self.read_stream, daemon=True).start()
         reply = self.read_reply()
-        if reply.get("status") != "ready":
+        if reply.get("status") == "requiresAzureIdentity":
+            try:
+                from managed_identity_rest import ManagedIdentityRest
+            except ImportError:
+                raise ValueError("Az.Accounts is absent and the installed azure-identity/azure-core SDK is unavailable. "
+                                 "Have the operator prepare one runtime separately; no install or login attempted.") from None
+            self.rest = ManagedIdentityRest(self.approved, self.workspaces)
+            context = self.rest.context(ef.text(reply["powershellVersion"]))
+        elif reply.get("status") == "ready":
+            context = reply["context"]
+        else:
             raise ValueError("Managed identity runtime unavailable: " + ef.text(reply.get("code", "UnknownBootstrapFailure")))
-        self.ready = validate_context(reply["context"], self.approved)
+        self.ready = validate_context(context, self.approved)
         return self.ready
 
     def read_stream(self) -> None:
@@ -574,8 +599,7 @@ class ArmBridge:
     def get(self, url: str) -> ef.Record:
         return self.exchange({"url": url})
 
-    def exchange(self, request: ef.Record) -> ef.Record:
-        self.context()
+    def _frame(self, request: ef.Record) -> ef.Record:
         if self.process is None or self.process.stdin is None:
             raise UnconfirmedRead("ARM request process is unavailable")
         try:
@@ -583,12 +607,23 @@ class ArmBridge:
             self.process.stdin.flush()
         except (BrokenPipeError, OSError):
             raise UnconfirmedRead("ARM request outcome unconfirmed; explicit retry required") from None
-        reply = self.read_reply()
+        return self.read_reply()
+
+    def exchange(self, request: ef.Record) -> ef.Record:
+        self.context()
+        reply = self._frame(request)
+        if "restRequest" in reply:
+            if self.rest is None:
+                raise ValueError("Unexpected REST request on the Az.Accounts transport")
+            result = self.rest.read(reply["restRequest"])
+            reply = self._frame(result) if reply.get("bindWorkspace") is True else result
         if reply.get("transportOutcome") == "unconfirmed":
-            raise UnconfirmedRead("ARM GET outcome unconfirmed; explicit retry required")
+            raise UnconfirmedRead("Azure read outcome unconfirmed; explicit retry required")
         return reply
 
     def close(self) -> None:
+        if self.rest is not None:
+            self.rest.close()
         if self.process is None:
             return
         if self.process.stdin is not None:
@@ -598,14 +633,19 @@ class ArmBridge:
         except subprocess.TimeoutExpired:
             self.process.terminate()
             self.process.wait(timeout=10)
+        if self.process.stdout is not None:
+            self.process.stdout.close()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("capture")
-    for name in ("tenant-id", "subscription-id", "managed-identity-client-id", "capture-id"):
-        create.add_argument("--" + name, required=True)
+    check = commands.add_parser("check-runtime", help="Verify managed identity and scope without collecting evidence")
+    for command in (create, check):
+        for name in ("tenant-id", "subscription-id", "managed-identity-client-id"):
+            command.add_argument("--" + name, required=True)
+    create.add_argument("--capture-id", required=True)
     create.add_argument("--output-root", type=Path, required=True)
     create.add_argument("--resume", action="store_true")
     create.add_argument("--retry-unconfirmed", action="store_true")
@@ -617,8 +657,14 @@ def main() -> int:
     args = parser.parse_args()
     reader = None
     try:
-        if args.command == "capture":
+        if args.command in ("capture", "check-runtime"):
             reader = ArmBridge(scope(args.tenant_id, args.subscription_id, args.managed_identity_client_id))
+        if args.command == "check-runtime":
+            context = reader.context()
+            result = {"status": "verified-identity-context", "transport": context.get("transport", "Az.Accounts"),
+                      **{key: context[key] for key in ("powershellVersion", "azAccountsVersion",
+                                                      "azureIdentityVersion", "azureCoreVersion") if key in context}}
+        elif args.command == "capture":
             directory = capture(reader, args.tenant_id, args.subscription_id, args.managed_identity_client_id,
                                 args.capture_id, args.output_root, args.resume, args.retry_unconfirmed)
             result = {"capsule": str(directory), "status": "captured-reviewed-configuration", "assessmentPerformed": False}

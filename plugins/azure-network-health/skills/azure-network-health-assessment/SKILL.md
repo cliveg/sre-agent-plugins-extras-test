@@ -12,10 +12,9 @@ tools:
 
 # Azure Network Health Assessment
 
-Version `0.13.0` is restricted configuration triage, not a full health assessment.
-Package 0.21.3 builds the separate reference-led assessment/bundle 1.0.1 below
-and still verifies published 1.0.0 reviews. It composes that core rather than
-changing old check/report contracts.
+Package **0.21.4** builds the reference-led assessment/bundle 1.0.1 below and
+still verifies published 1.0.0 reviews. `0.13.0` refers only to the legacy
+configuration triage workflow, not this package or a full health certification.
 Use one explicitly selected workload subscription and, only for DNS planning,
 separately approved DNS-hosting subscriptions. No Azure resource changes,
 remediation, diagnostics/log/monitor enablement, deployments, IaC generation,
@@ -38,16 +37,20 @@ the legacy development-host bridge. Read
 results. It specifies the actual Usman/Network Desk procedures, report fields,
 context gates and excluded operations.
 
-1. Confirm one workload subscription, tenant and existing managed-identity client
-   ID; explicitly allow the DNS-host scope. The current collector uses that
+1. Confirm one workload subscription, tenant and the client ID of the agent's
+   configured user-assigned identity, not a principal ID. Confirm ambiguity
+   rather than guessing. Explicitly allow the DNS-host scope. The collector uses that
    same subscription only. External references remain references.
 2. Locate both installed skills' actual supporting directories. The capture
    skill supplies `reference_capture.py`, `reference_arm.py`,
    `reference_profile.py`, `reference_reviews.py`, `network_reference.py` and
-   existing integrity/identity/bundle/publisher helpers. Python 3.10+,
-   jsonschema, PowerShell 7.2+, existing Az.Accounts and Git for
-   publication run inside SRE Agent. The user needs no host tools. Stop and
-   report missing prerequisites; do not bootstrap them.
+   existing integrity/identity/bundle/publisher helpers. Use Python 3.10+,
+   jsonschema and PowerShell 7.2+ inside SRE Agent. **Do not stop solely
+   because Az.Accounts is missing.** The installed reader then uses
+   `managed_identity_rest.py` with preinstalled `azure-identity` and
+   `azure-core` under the same approved identity. No WARA run is required.
+   Report authentication or dependency failures; never install packages or
+   switch identities. Git is needed only for approved publication.
 3. Collect selected configuration using the installed collector:
 
 ```bash

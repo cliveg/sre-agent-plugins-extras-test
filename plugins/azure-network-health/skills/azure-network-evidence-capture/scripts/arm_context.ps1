@@ -39,6 +39,11 @@ function Read-ExactJson([string]$Json) {
     finally { $document.Dispose() }
 }
 
+function Read-QueryTemplate([string]$Name) {
+    # Match the canonical query text read by Python on both Windows and Linux.
+    return (Get-Content -LiteralPath (Join-Path $PSScriptRoot $Name) -Raw).Trim().Replace("`r`n", "`n")
+}
+
 function Initialize-ReadIdentity([string]$TenantId, [string]$SubscriptionId, [string]$ManagedIdentityClientId) {
     foreach ($value in @($TenantId, $SubscriptionId, $ManagedIdentityClientId)) {
         if ([guid]::Parse($value).ToString() -cne $value) { throw 'Noncanonical scope identifier' }
@@ -49,6 +54,10 @@ function Initialize-ReadIdentity([string]$TenantId, [string]$SubscriptionId, [st
     $modules = Join-Path $cache 'modules'
     if (Test-Path -LiteralPath $modules) {
         $env:PSModulePath = "$modules$([IO.Path]::PathSeparator)$env:PSModulePath"
+    }
+    if (-not (Get-Module -ListAvailable -Name Az.Accounts -ErrorAction Stop)) {
+        # Keep the request policies here. Only the Python caller can authenticate this transport.
+        return @{ Transport = 'azure-identity-rest' }
     }
     Import-Module Az.Accounts -ErrorAction Stop
     Disable-AzContextAutosave -Scope Process | Out-Null
@@ -61,7 +70,11 @@ function Initialize-ReadIdentity([string]$TenantId, [string]$SubscriptionId, [st
     return $context
 }
 
-function Write-ReadIdentity([string]$TenantId, [string]$SubscriptionId, [string]$ManagedIdentityClientId) {
+function Write-ReadIdentity([string]$TenantId, [string]$SubscriptionId, [string]$ManagedIdentityClientId, $Context) {
+    if ($Context.Transport -ceq 'azure-identity-rest') {
+        Write-Reply @{ status = 'requiresAzureIdentity'; powershellVersion = $PSVersionTable.PSVersion.ToString() }
+        return
+    }
     Write-Reply @{
         status = 'ready'
         context = @{
@@ -78,6 +91,9 @@ function Write-ReadIdentity([string]$TenantId, [string]$SubscriptionId, [string]
 function Invoke-ReviewedRead($Context, [ValidateSet('GET','POST')][string]$Method, [string]$Path, $Payload = $null) {
     if ($Method -eq 'POST' -and $Path -cne '/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01') {
         throw 'POST is limited to the read-only Resource Graph query endpoint'
+    }
+    if ($Context.Transport -ceq 'azure-identity-rest') {
+        return @{ restRequest = @{ method = $Method; path = $Path; payload = $Payload } }
     }
     try {
         $arguments = @{ Method = $Method; Path = $Path; DefaultProfile = $Context; ErrorAction = 'Stop' }

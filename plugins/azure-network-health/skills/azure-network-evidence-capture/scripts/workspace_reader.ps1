@@ -51,6 +51,11 @@ function Get-FixedQuery([string]$Operation, $Window, $Cursor) {
 }
 
 function Invoke-LogsRead([string]$WorkspaceId, [string]$Query, $Window) {
+    $path = "/v1/workspaces/$WorkspaceId/query"
+    $payload = @{ query = $Query; timespan = "$($Window.start)/$($Window.end)" }
+    if ($context.Transport -ceq 'azure-identity-rest') {
+        return @{ restRequest = @{ method = 'POST'; path = $path; payload = $payload } }
+    }
     try {
         $token = Get-AzAccessToken -ResourceUrl 'https://api.loganalytics.io' -DefaultProfile $context -ErrorAction Stop
         $secret = if ($token.Token -is [Security.SecureString]) {
@@ -65,10 +70,10 @@ function Invoke-LogsRead([string]$WorkspaceId, [string]$Query, $Window) {
     $client = [Net.Http.HttpClient]::new($handler)
     $client.Timeout = [TimeSpan]::FromSeconds(90)
     $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,
-        "https://api.loganalytics.azure.com/v1/workspaces/$WorkspaceId/query")
+        "https://api.loganalytics.azure.com$path")
     $request.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $secret)
     $request.Headers.Add('Prefer', 'wait=60')
-    $body = @{ query = $Query; timespan = "$($Window.start)/$($Window.end)" } | ConvertTo-Json -Compress
+    $body = $payload | ConvertTo-Json -Compress
     $request.Content = [Net.Http.StringContent]::new($body, [Text.Encoding]::UTF8, 'application/json')
     $response = $null
     try {
@@ -120,10 +125,10 @@ try {
     }
     if ($approved.Count -gt 20) { throw 'Workspace scope count exceeds profile' }
     $known = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $base = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'workspace-base.kql') -Raw).Trim()
-    $summary = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'workspace-summary.kql') -Raw).Trim()
-    $page = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'workspace-page.kql') -Raw).Trim()
-    Write-ReadIdentity $TenantId $SubscriptionId $ManagedIdentityClientId
+    $base = Read-QueryTemplate 'workspace-base.kql'
+    $summary = Read-QueryTemplate 'workspace-summary.kql'
+    $page = Read-QueryTemplate 'workspace-page.kql'
+    Write-ReadIdentity $TenantId $SubscriptionId $ManagedIdentityClientId $context
 } catch {
     Write-Reply @{ status = 'failed'; code = 'WorkspaceManagedIdentityRuntimeUnavailable' }
     exit 2
@@ -195,7 +200,13 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         continue
     }
     $reply = Invoke-ReviewedRead $context 'GET' $path
-    if ($operation -ceq 'describe' -and $reply.statusCode -eq 200) {
+    if ($operation -ceq 'describe' -and $reply.ContainsKey('restRequest')) {
+        # Bind the real metadata response before permitting any table or Logs request.
+        $reply.bindWorkspace = $true
+        Write-Reply $reply
+        $reply = Read-ExactJson ([Console]::In.ReadLine())
+    }
+    if ($operation -ceq 'describe' -and $reply.statusCode -eq 200 -and !$reply.transportOutcome) {
         try {
             if ($reply.body.id -ine $identifier) { throw 'Workspace metadata ID differs' }
             $known[$identifier] = [guid]::Parse($reply.body.properties.customerId).ToString()
