@@ -1,7 +1,7 @@
 ---
 name: azure-tag-governance
 description: |
-  Runs a read-only Azure tag and basic resource-naming governance assessment for an explicit scope. Discovers candidate rules from Resource Graph evidence, preserves Azure Policy as separate declared intent, evaluates a frozen profile deterministically, and publishes an immutable evidence-backed run bundle.
+  Assess Azure tags and resource names in an explicit scope. Discover rules, keep Azure Policy separate, evaluate a frozen profile and publish immutable evidence. Direct Resource Graph inventory needs no connector; the optional arg() check needs a Log Analytics Workspace connector. Read-only.
 tools:
   - RunInTerminal
   - ReadFile
@@ -30,6 +30,17 @@ Use `SearchMemory "Azure Tag Governance"` for:
 - approved private output repository, branch, customer label, and root;
 - whether the supplemental Log Analytics `arg()` path is enabled.
 
+**Connector check:** Only for the enabled `arg()` supplement, verify the
+approved Log Analytics Workspace connector, workspace query access and read
+access to the scoped Azure resources. If unavailable or unverified, warn:
+"Log Analytics connector or access not verified. Skipping the optional arg()
+check; connect the approved workspace and verify both permissions." Record the
+gap and continue direct Resource Graph collection. Do not configure access.
+
+For a tag-compliance Live Report request, explain that this skill produces a
+snapshot. A separate `arg()` view requires a supported connector and verified
+refresh; never present a partial tag query as a compliance result.
+
 Do not infer a Git destination from tenant names or conversation text. After a
 successful publication, verify the latest Git run and treat its profile as
 authoritative. If Agent memory disagrees, stop and report the divergence.
@@ -48,13 +59,14 @@ authoritative. If Agent memory disagrees, stop and report the divergence.
 4. **Collect Azure Policy evidence separately.** Read relevant definitions,
    initiatives, assignments, exemptions, and compliance state. Label it
    `DECLARED`; do not copy it into the authoritative profile automatically.
-5. **Optional supplemental query.** Only when enabled, use the SRE
+5. **Optional supplemental query.** Only when enabled and verified, use the SRE
    Agent-connected Log Analytics workspace with
    `QueryLogAnalyticsByWorkspaceId` and a validated
    `arg("").Resources` query. Do not use it as complete inventory: the preview
    path returns only the first 1,000 ARG records, has no documented paging, and
    may hide ARG errors. Avoid joins for inventory acquisition. Preserve this
    source separately and reconcile only by normalized Azure resource ID.
+   Warn on failed or inconclusive results; they do not prove missing tags.
 6. **Prepare bounded inputs.** Store collection coverage, times, query identity,
    failures, and source limitations. Do not treat empty or inaccessible results
    as absence or compliance.

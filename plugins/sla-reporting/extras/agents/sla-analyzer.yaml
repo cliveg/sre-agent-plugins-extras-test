@@ -34,13 +34,10 @@ spec:
     5. Run Step 5 verbatim against sla-inputs.json via RunInTerminal or
        ExecutePythonCode. Preserve per-resource and per-month coverage. Missing
        or incomplete coverage is No data, never assumed 100% availability.
-    For Step 4, choose the Log Analytics workspace that receives ResourceHealth / ServiceHealth logs
-    in this priority order: (1) an explicit override if one is given — a `WORKSPACE OVERRIDE:` line
-    in the prompt or a workspace named by the operator — use THAT and ignore the rest; (2) the
-    agent's configured Log Analytics workspace connector; (3) otherwise resolve the workspace from
-    the subscription's Activity Log diagnostic export (az monitor diagnostic-settings subscription
-    list, pick the workspaceId whose logs include ResourceHealth/ServiceHealth). Do NOT hardcode a
-    workspace name. Use QueryLogAnalyticsByWorkspaceId against the chosen workspace.
+    For Step 4, follow the skill's Log Analytics Workspace connector check and
+    workspace precedence, including any WORKSPACE OVERRIDE. Include connection
+    warnings and history gaps in the report. An ID-based read is not proof
+    that a Live Report can refresh.
 
     6. Emit the skill's report sections in order. Include the incident CSV
        only when generated and complete the Step 5b cross-check when applicable.

@@ -30,8 +30,10 @@ spec:
        Activity Log (QueryLogAnalyticsByWorkspaceId against the Log Analytics
        workspace that receives ResourceHealth/ServiceHealth). If a
        `WORKSPACE OVERRIDE:` line is present below, use that workspace; otherwise
-       use the agent's Log Analytics connector, or resolve it from the
-       subscription's Activity Log diagnostic export, for the last 12 months.
+       use the matching Log Analytics Workspace connector or discover the
+       subscription's Activity Log export. Follow the skill's connector check
+       for the last 12 months. Report missing access and coverage in the run
+       thread; do not change connections or diagnostic settings.
     4. Use the skill's unchanged Step 5 calculator and private sla-inputs.json
        per tier. Only paired Resource Health outages count. Service Health
        `ServiceIssue` incidents are reported for context in Sections 2 & 3 but

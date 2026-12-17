@@ -8,6 +8,13 @@ to an approved private Git repository.
 The capability never writes tags, renames resources, deploys Azure Policy,
 creates tickets, or changes Azure resources.
 
+> **Log Analytics is optional for the assessment.** Direct, paginated Azure
+> Resource Graph (ARG) is the primary inventory. [Configure the Log Analytics
+> Workspace connector](../../README.md#log-analytics-connector) for the opt-in
+> `arg("").Resources` check or a separate tag-compliance Live Report using it.
+> Test access to a known in-scope resource. A live tag count is not a verified
+> assessment against the frozen governance profile.
+
 ## MVP behavior
 
 - Requires an explicit management-group, subscription, subscription-list, or
@@ -105,8 +112,8 @@ Use the least privilege required for:
 
 - Resource Graph and resource metadata reads at the explicit target scope;
 - relevant Azure Policy reads;
-- `Log Analytics Reader` on the SRE Agent-connected workspace only when the
-  supplemental `arg()` path is enabled.
+- For `arg()`, workspace query access (for example, `Log Analytics Reader`)
+  **and** read access to the target Azure resources for the connector identity.
 
 Do not grant Tag Contributor, Contributor, policy-write, or remediation roles.
 

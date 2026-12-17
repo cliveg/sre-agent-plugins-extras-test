@@ -1,7 +1,7 @@
 ---
 name: sla-availability
 description: |
-  Estimates Azure resource availability (SLA) per region, service category, and month, and lists Service Health incidents that affected the environment. Uses Azure Resource Graph (HealthResources, servicehealthresources) and the Activity Log. Read-only.
+  Estimate Azure availability (SLA) by region, service and month with a heatmap and Service Health context. History needs AzureActivity in Log Analytics. Configure the Log Analytics Workspace connector for recurring queries and workspace-backed Live Reports. Read-only.
 tools:
   - RunAzCliReadCommands
   - GetAzCliHelp
@@ -38,6 +38,12 @@ from Activity Log queries (Steps 4b/4c) and Section 5 detail.
 
 - Agent identity needs **Reader** on target subscription(s).
 - `Microsoft.ResourceHealth` provider must be registered.
+- Before querying history, check the **Log Analytics Workspace connector**
+  for the selected destination and the query identity's workspace read access.
+  If missing or unverified, warn once: "Log Analytics connector not verified
+  for this workspace. Connect it and check query access before relying on
+  Live Report refresh." A snapshot may still use an authorized workspace ID.
+  This skill does not create a Live Report.
 - Use existing exports only. Never create or change diagnostic settings.
   Resolve each approved subscription's Resource Health destination separately:
 
@@ -143,11 +149,10 @@ them to match location codes (`"eastus"`).
 
 ## Step 4 — Activity Log (history)
 
-Choose the
-Log Analytics workspace in priority order:
+Choose the Log Analytics workspace in priority order:
 
 1. **Explicit override** — `WORKSPACE OVERRIDE:` directive in the prompt.
-2. **Agent connector** — if a Log Analytics workspace connector is configured.
+2. **Agent connector** — if it matches the approved export destination.
 3. **Discover** from diagnostic export:
 
 ```bash
@@ -155,6 +160,13 @@ WS_ID=$(az monitor diagnostic-settings subscription list --subscription <sub> \
   --query "value[?contains(to_string(logs), 'ResourceHealth')].workspaceId | [0]" -o tsv)
 az monitor log-analytics workspace show --ids "$WS_ID" --query customerId -o tsv
 ```
+
+Use `QueryLogAnalyticsByWorkspaceId` on the selected workspace. An override
+selects a workspace, not a connector or permission grant. If the destination
+is ambiguous, the tool is unavailable or access is denied, warn with the
+affected scope and reason. Do not silently switch sources. Keep the ARG
+snapshot, set `HISTORY_AVAILABLE` false for that group and show **No data**
+for missing history, never 100%.
 
 Collect `history_rows` for coverage, not just one workspace-wide timestamp:
 

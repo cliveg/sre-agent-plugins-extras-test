@@ -2,7 +2,7 @@
   "id": "sla-reporting",
   "name": "SLA Reporting",
   "version": "1.0.1",
-  "description": "Estimates Azure availability/SLA per region, service, and month from real-world Resource Health, renders an SLA service-credit heatmap, and lists Service Health incidents for context.",
+  "description": "Estimates Azure availability/SLA by region, service and month with a heatmap and Service Health context. History needs AzureActivity. Configure the Log Analytics Workspace connector for recurring queries and live refresh.",
   "author": {
     "name": "Clive Graven"
   },
@@ -12,7 +12,7 @@
     {
       "name": "sla-availability",
       "path": "skills/sla-availability/SKILL.md",
-      "description": "Deterministic availability computation: exact Resource Graph queries plus one Python script that computes per-cell availability and renders the heatmap PNG.",
+      "description": "Compute availability and render a heatmap from Resource Graph and Log Analytics history. Workspace-backed Live Reports require a Log Analytics Workspace connector.",
       "tools": [
         "RunAzCliReadCommands",
         "GetAzCliHelp",

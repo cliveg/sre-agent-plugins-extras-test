@@ -39,10 +39,10 @@ workspace, selected in this priority order:
 3. **Auto-discovery** — the workspace named by the subscription's Activity Log
    diagnostic export.
 
-An environment can have multiple connectors; only the workspace that actually
-receives the `ResourceHealth` / `ServiceHealth` categories returns rows. An
-empty `AzureActivity` result usually means the wrong workspace was queried —
-specify the override when the right workspace differs from the connector.
+Check that the selected workspace receives `ResourceHealth` for the subscription.
+An empty `AzureActivity` result is a coverage gap: check the destination,
+permissions, time range and retention. An override does not configure the
+Log Analytics Workspace connector required for a workspace-backed Live Report.
 
 ## Service categories
 

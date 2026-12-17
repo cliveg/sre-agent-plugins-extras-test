@@ -20,7 +20,7 @@
     {
       "name": "azure-tag-governance",
       "version": "0.1.0",
-      "description": "Builds a provenance-aware Azure tag and basic naming governance profile from read-only evidence, evaluates resources deterministically, and publishes immutable assessment bundles.",
+      "description": "Builds a tag and naming governance profile from read-only evidence, evaluates resources deterministically and publishes immutable bundles. Only the optional arg() check needs a Log Analytics Workspace connector.",
       "author": {"name": "Clive Graven"},
       "category": "Governance",
       "source": "./plugins/azure-tag-governance",
@@ -28,7 +28,7 @@
     },
     {
       "name": "sla-reporting",
-      "description": "Estimates Azure availability/SLA per region, service, and month from real-world Resource Health, renders an SLA service-credit heatmap, and lists Service Health incidents for context. Native adaptation of Guil Lima's Get-AzureSLAReport.ps1 (no Automation Account, no Excel).",
+      "description": "Estimates Azure availability/SLA with a Resource Health heatmap. History needs AzureActivity; workspace-backed Live Reports need a Log Analytics Workspace connector. Native adaptation of Guil Lima's Get-AzureSLAReport.ps1 (no Automation Account, no Excel).",
       "author": {
         "name": "Clive Graven"
       },

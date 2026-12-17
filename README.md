@@ -9,6 +9,10 @@ the Plugin Marketplace itself does not carry.
 > marketplaces. Read the model in the
 > [Plugin Marketplace docs](https://learn.microsoft.com/azure/sre-agent/plugin-marketplace).
 
+> **Before running reports:** [Connect Log Analytics](#log-analytics-connector)
+> for workspace queries and Live Reports that use them. This includes queries
+> that read Azure Resource Graph through `arg("")`, even without a log table.
+
 ## Why this repo
 
 The SRE Agent [Plugin Marketplace](https://learn.microsoft.com/azure/sre-agent/plugin-marketplace)
@@ -55,6 +59,56 @@ sre-agent-plugins-extras/
 | [SLA Reporting](plugins/sla-reporting) | Reliability | Estimates Azure availability/SLA per region, service, and month from real-world Resource Health; renders an SLA service-credit heatmap; lists Service Health incidents for context. |
 | [Azure VM Migration Pre-Assessment](plugins/vm-migration-preassessment) | Reliability | Assesses one approved Windows VM natively or runs AzVMTools Deep through a private GitHub Actions runner, without migrating. |
 | [WARA Reliability Assessment](plugins/wara-assessment) | Reliability | Runs Microsoft's Well-Architected Reliability Assessment one scope at a time (works in restricted-egress SRE Agent sandboxes), keeps run provenance, and produces a prioritized findings report with month-over-month deltas. Read-only. |
+
+## Log Analytics connector
+
+Configure the **Log Analytics Workspace connector** on each SRE Agent that
+needs repeatable workspace queries. It is a prerequisite for **Live Reports
+that refresh through Log Analytics**, not for direct Azure Resource Graph
+(ARG) queries such as `az graph query`. Installing a skill, deploying extras
+or passing `--workspace` does not create a connection or grant access.
+
+| Skill | When Log Analytics matters |
+|---|---|
+| [Tag Governance](plugins/azure-tag-governance) | The optional `arg("").Resources` supplement requires a connected workspace. The primary inventory uses paged ARG directly. |
+| [SLA Reporting](plugins/sla-reporting) | Historical estimates need `AzureActivity` with `ResourceHealth` events for the selected subscriptions. A current snapshot cannot replace history. |
+| [Network Evidence Capture](plugins/azure-network-health) | Workspace history uses the managed identity and Logs API directly. Its workspace preflight still applies; configuration capture needs no connector. |
+
+1. In the target agent, open **Build + setup > Extensions > Connectors >
+   Add connector > Telemetry > Log Analytics Workspace**. Select the approved
+   workspace and managed identity, review the read-only query tools and check
+   the [connection](https://learn.microsoft.com/azure/sre-agent/connect-telemetry-source).
+2. Verify workspace query access (for example, **Log Analytics Reader**).
+   For [`arg()`](https://learn.microsoft.com/azure/azure-monitor/logs/azure-monitor-data-explorer-proxy),
+   the query identity also needs read access to the Azure resources in scope.
+   ARG reads current resource metadata; it does not require exporting tags to logs.
+3. Test each required query through **that connector**. Check the tool card,
+   workspace, subscription and time range. For example, use these separately,
+   replacing the placeholders with approved values in the private agent:
+
+   ```kusto
+   AzureActivity
+   | where SubscriptionId =~ "<subscription-id>" and TimeGenerated > ago(7d)
+   | summarize Rows=count() by CategoryValue
+   ```
+
+   ```kusto
+   arg("").Resources
+   | where id =~ "<known-in-scope-resource-id>"
+   | project type
+   | take 1
+   ```
+
+   Check for expected categories or a known resource. An empty result does not
+   prove absence. `arg()` can hide errors and returns at most 1,000 ARG rows;
+   use paginated direct ARG for complete inventory.
+
+**Live Reports vs snapshots:** a [Live Report](https://learn.microsoft.com/azure/sre-agent/live-reports)
+can refresh only through supported, configured connectors. Check the query tool
+in the report editor and verify **Reload**. A successful chat query by workspace
+ID, a scheduled run or a downloaded report does not prove refresh works. Tag
+compliance and SLA are examples for separately authored views; neither skill
+creates a Live Report automatically.
 
 ## Quick start (easiest path — no clone)
 
@@ -138,8 +192,8 @@ tools/deploy-extras.sh \
 > Analytics workspace. Environments often have **multiple** workspaces/connectors,
 > but only the one targeted by the subscription's Activity Log diagnostic export
 > actually receives `ResourceHealth` / `ServiceHealth` rows. If the report shows
-> "no history" even though data exists, you probably queried the wrong workspace —
-> pass the correct one with `--workspace`. The flag injects a `WORKSPACE OVERRIDE:`
+> "no history", check the export destination, query permissions, window and
+> retention. The flag injects a `WORKSPACE OVERRIDE:`
 > directive into the deployed subagent and scheduled task so unattended runs use
 > it too.
 

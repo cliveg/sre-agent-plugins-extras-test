@@ -4,6 +4,12 @@ Estimates how available your Azure resources have been, per **region × service
 category × month**, and renders an SLA service-credit **heatmap**. Built as a
 fully native SRE Agent capability — no Automation Account, no Excel.
 
+> **Before running:** [Configure the Log Analytics Workspace connector](../../README.md#log-analytics-connector)
+> for the workspace that receives the subscription's Activity Log. Historical
+> estimates need readable `AzureActivity` records. A one-off query by workspace
+> ID can work without a saved connector, but it cannot establish that a Live
+> Report can refresh. This skill generates a snapshot, not a saved Live Report.
+
 This is a native adaptation of Guil Lima's PowerShell tool
 **[gplima89/AzureSLA](https://github.com/gplima89/AzureSLA)**. All credit for the
 original methodology and report design goes to that project.
@@ -142,11 +148,9 @@ marketplace.
 
 ### Pinning the Log Analytics workspace (`--workspace`)
 
-By default the plugin **auto-discovers** the workspace that receives
-`ResourceHealth` / `ServiceHealth` logs (agent connector first, then the
-subscription's Activity Log diagnostic export). If your environment has multiple
-workspaces and the report shows "no history" when data actually exists, the
-auto-discovery picked the wrong one. Pin the correct workspace explicitly:
+Check the actual export for each subscription. An agent can have multiple
+workspaces, and a connected workspace might not receive the relevant logs.
+To select the correct workspace explicitly for the extras:
 
 ```bash
 tools/deploy-extras.sh --plugin plugins/sla-reporting \
@@ -158,7 +162,8 @@ Accepts a workspace **name**, ARM **resource ID**, or `customerId` **GUID** (als
 settable via `LOG_ANALYTICS_WORKSPACE`). The flag injects a `WORKSPACE OVERRIDE:`
 directive into the deployed subagent and monthly task so unattended runs use it
 too. Precedence: **explicit `--workspace` > agent connector / default >
-auto-discovery**.
+auto-discovery**. Pinning selects the source; it does not configure the
+connector, grant access or start log collection.
 
 > **Cloud Shell + Conditional Access:** if the extras step fails with *"Could not
 > acquire a data-plane token"*, your tenant likely requires a compliant/Entra-joined
@@ -171,12 +176,12 @@ auto-discovery**.
 - Azure CLI logged in (`az login`) with the **SRE Agent Administrator** role on
   the target agent.
 - `python3`/`python` with `PyYAML`, plus `curl`.
-- A **Log Analytics workspace** that receives the subscription's
-  `ResourceHealth` / `ServiceHealth` activity logs. **The plugin discovers this
-  automatically** — it never hardcodes a workspace name. It prefers the agent's
-  Log Analytics workspace connector, otherwise resolves the workspace from the
-  subscription's Activity Log diagnostic export. If neither exists yet, the
-  skill includes the one-time setup command to enable it.
+- **Reader** on the assessed subscriptions and workspace query access (for
+  example, **Log Analytics Reader**) for the identity running the queries.
+- Existing `ResourceHealth` events in `AzureActivity` for the selected scope
+  and period. `Administrative` events support stop/deallocation filtering;
+  `ServiceHealth` is context, not uptime. Missing history means **No data**,
+  not 100%. The skill never enables diagnostics or modifies permissions.
 
 ## Tools used by the subagent
 

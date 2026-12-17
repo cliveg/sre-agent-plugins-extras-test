@@ -2,7 +2,7 @@
   "id": "azure-tag-governance",
   "name": "Azure Tag Governance",
   "version": "0.1.0",
-  "description": "Builds a provenance-aware Azure tag and basic naming governance profile from read-only evidence, evaluates resources deterministically, and publishes immutable assessment bundles. It does not change Azure resources.",
+  "description": "Builds a tag and naming governance profile from read-only evidence, evaluates resources deterministically and publishes immutable bundles. Only the optional arg() check needs a Log Analytics Workspace connector.",
   "author": {
     "name": "Clive Graven"
   },
@@ -20,7 +20,7 @@
     {
       "name": "azure-tag-governance",
       "path": "skills/azure-tag-governance/SKILL.md",
-      "description": "Runs a read-only, evidence-backed Azure tag and naming assessment, maintains a versioned governance profile, and publishes deterministic run artifacts.",
+      "description": "Assess tags and names against a versioned profile using direct Resource Graph. The optional arg() supplement requires a Log Analytics Workspace connector.",
       "tools": [
         "RunInTerminal",
         "ReadFile",
