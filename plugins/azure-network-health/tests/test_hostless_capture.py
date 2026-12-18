@@ -136,6 +136,57 @@ function Invoke-AzRestMethod { param($Method,$Path,$DefaultProfile,$ErrorAction)
         pages = [row for row in replay["coverage"]["collections"] if row["operationId"] == "nsp-rules-list"]
         self.assertEqual([page["nextLink"] for page in pages], [second, None])
 
+    def test_nsp_association_flags_survive_list_get_and_replay_under_their_original_profile(self):
+        policy = capture.profile
+        perimeter = f"/subscriptions/{SUB}/resourceGroups/fixture/providers/Microsoft.Network/networkSecurityPerimeters/example"
+        parent = {"id": perimeter, "type": policy.TYPES["nsp"][0]}
+        target = perimeter + "/resourceAssociations/service"
+        association = {"id": target, "type": policy.TYPES["nsp-associations"][0]}
+
+        def reply(body):
+            return {"statusCode": 200, "requestId": None, "body": body}
+
+        for listed, fetched in (("no", "yes"), (False, True)):
+            with self.subTest(listed=listed), tempfile.TemporaryDirectory() as temporary:
+                reader = ArmService({
+                    policy.initial_url("nsp-list", SUB, None): reply({"value": [parent]}),
+                    policy.initial_url("nsp-get", SUB, perimeter): reply(parent),
+                    policy.initial_url("nsp-associations-list", SUB, perimeter): reply({
+                        "value": [{**association, "properties": {"hasProvisioningIssues": listed}}], "nextLink": "",
+                    }),
+                    policy.initial_url("nsp-associations-get", SUB, target): reply({
+                        **association, "properties": {"hasProvisioningIssues": fetched},
+                    }),
+                })
+                folder = capture.capture(reader, TENANT, SUB, CLIENT, RUN, Path(temporary))
+                replay = capture.replay(folder)
+                resource = next(row for row in replay["resources"] if row["id"] == target.lower())
+                self.assertCountEqual([row["configuration"]["properties"]["hasProvisioningIssues"]
+                                       for row in resource["observations"]], [listed, fetched])
+
+                # A 0.21.5 manifest can certify the Boolean fixture, never the new string encoding.
+                manifest = capture.verify(folder)
+                manifest.update(profileVersion="1.0.0",
+                                profileSha256="595521610a68bb28cb3b22676b328dddcfd2caf7ac9598030bc80f322c20ca1f")
+                (folder / capture.MANIFEST).write_bytes(capture.ef.encoded(manifest))
+                if isinstance(listed, str):
+                    with self.assertRaisesRegex(ValueError, "boolean"):
+                        capture.verify(folder)
+                else:
+                    legacy = capture.replay(folder)
+                    self.assertEqual(legacy["profileSha256"], manifest["profileSha256"])
+                    self.assertEqual(legacy["profileVersion"], manifest["profileVersion"])
+                    self.assertEqual(legacy["resources"], replay["resources"])
+
+    def test_nsp_association_flag_does_not_relax_other_booleans_or_accept_arbitrary_values(self):
+        shape = capture.profile.schema("nsp-associations-get")
+        for value in ("unknown", " no ", "", 0, 1, [], {}):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "hasProvisioningIssues"):
+                capture.profile.validate_retained({"properties": {"hasProvisioningIssues": value}}, shape)
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            capture.profile.validate_retained({"properties": {"allowBlobPublicAccess": "no"}},
+                                              capture.profile.schema("storage-get"))
+
     def test_nsp_invalid_continuations_are_not_mistaken_for_terminal_pages(self):
         target = f"/subscriptions/{SUB}/resourceGroups/fixture/providers/Microsoft.Network/networkSecurityPerimeters/example"
         op = "nsp-profiles-list"

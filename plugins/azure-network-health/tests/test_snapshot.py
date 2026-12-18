@@ -160,7 +160,8 @@ class SnapshotTests(unittest.TestCase):
             perimeter: resource(perimeter, "Microsoft.Network/networkSecurityPerimeters", {"provisioningState": "Succeeded"}),
             profile: resource(profile, "Microsoft.Network/networkSecurityPerimeters/profiles", {"provisioningState": "Succeeded"}),
             association: resource(association, "Microsoft.Network/networkSecurityPerimeters/resourceAssociations",
-                                  {"accessMode": "Enforced", "profile": {"id": profile}, "privateLinkResource": {"id": foreign}}),
+                                  {"accessMode": "Enforced", "profile": {"id": profile}, "privateLinkResource": {"id": foreign},
+                                   "hasProvisioningIssues": "no"}),
             rule: resource(rule, "Microsoft.Network/networkSecurityPerimeters/profiles/accessRules",
                            {"direction": "Inbound", "addressPrefixes": ["0.0.0.0/0", "::/0"],
                             "emailAddresses": ["synthetic-contact-do-not-retain"]}),
@@ -191,6 +192,9 @@ class SnapshotTests(unittest.TestCase):
             self.assertFalse(any(OTHER in command[command.index("--url") + 1] for command in service.posts if "--url" in command))
             replay = capsule.replay(capsule.seal(source, output, RUN))
             self.assertEqual(len(replay["resources"]), 6)
+            observed = next(row for row in replay["resources"] if row["id"] == association.lower())
+            self.assertEqual([row["configuration"]["properties"]["hasProvisioningIssues"]
+                              for row in observed["observations"]], ["no", "no"])
             observed_rule = next(row for row in replay["resources"] if row["id"] == rule.lower())
             self.assertEqual(observed_rule["observations"][0]["configuration"]["properties"]["addressPrefixes"], ["0.0.0.0/0", "::/0"])
             self.assertNotIn("synthetic-contact-do-not-retain", json.dumps(service.messages))

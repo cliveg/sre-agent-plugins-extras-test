@@ -8,6 +8,31 @@
 
 ## Purpose and conclusions
 
+### 2026-12-18: NSP association provisioning flags (0.21.6)
+
+**COMPOSE** the reviewed ARM selection, native projection and offline
+verification paths. **NEW** field-specific validation in `configuration-profile.json`
+and `configuration_profile.py`, shared by `network_capture.py` and
+`tools/network_health_snapshot.py`. The 2024-07-01 association
+[List](https://learn.microsoft.com/rest/api/network-security-perimeter/network-security-perimeter-associations/list?view=rest-network-security-perimeter-2024-07-01)
+and [Get](https://learn.microsoft.com/rest/api/network-security-perimeter/network-security-perimeter-associations/get?view=rest-network-security-perimeter-2024-07-01)
+contracts describe `properties.hasProvisioningIssues` as a string. Retain the
+documented `yes` and `no` examples as supplied, alongside the existing Boolean
+form. Keep older evidence bound to its original selection rules. No new reads,
+assessment criteria or Resource Graph history changes.
+
+Searched both pinned upstream trees read-only. Daniel Mauser's
+[Network Desk](https://github.com/dmauser/network-desk/tree/4104279fa4707c24e6038b35b2779fecfdd11eea)
+(`extensions/network-desk/specialists/vnet-architect/skills/migration-planner/SKILL.md`,
+current-state inventory; `private-link/skills/security-review/SKILL.md`, review
+checklist) and Usman Mahmood's
+[networking agent](https://github.com/lavoizer-develop/azure-networking-agent-test-repo/tree/624bd5c3bf5bd5b8df625cc111c94531dff19148)
+(`.github/agents/azure-networking.agent.md`, Operating Workflow;
+`.github/skills/azure-networking/SKILL.md`, Finding Evidence) provide procedural
+context, not an NSP association decoder. No upstream code copied or adapted.
+Network Desk's MIT notice and Usman's project-owner-reported permission dated
+2026-10-07 remain unchanged; the latter is not a tracked license.
+
 ### 2026-12-18: NSP terminal pages and Logs denials (0.21.5)
 
 **COMPOSE** the existing configuration selectors, URL guards and workspace

@@ -16,11 +16,16 @@ permissions and an authenticated private output-repository connection.
   nodes from collected entities. Verification still reproduces original 1.0.0
   reviews and their historical statistics without rewriting them. The core
   projection composes legacy normalization/checks without changing source bytes.
-- Configuration selection data: `reviewed-azure-configuration` 1.0.0.
-- Runtime profile: `hostless-configuration-snapshot` 1.0.0.
+- Configuration selection data: `reviewed-azure-configuration` 1.0.1.
+- Runtime profile: `hostless-configuration-snapshot` 1.0.1. On NSP association
+  LIST and GET, `properties.hasProvisioningIssues` accepts `"yes"`, `"no"` and
+  JSON Booleans without coercion. Missing and null remain distinct. Other
+  Boolean fields stay strict. Sealed 1.0.0 snapshots verify and replay under
+  their original Boolean-only rules and fingerprint.
 - Capsule: 0.3.0; deterministic replay: 1.0.0.
 - Existing-event history profile: `hostless-event-history` 1.0.0; capsule 0.4.0,
-  source-specific revision replay 1.0.0.
+  source-specific revision replay 1.0.0. Resource Graph change values still
+  use the 1.0.0 configuration selection, independently of direct ARM reads.
 - Verified workspace Activity Log profile: `hostless-workspace-activity` 1.0.0,
   capsule 0.5.0; no 90-day native-source clamp. Queries stay within an explicit
   maximum one-year range and the existing queryable table history.

@@ -31,7 +31,7 @@
       "nsp-rules-list"
     ]
   },
-  "nativeCatalogSha256": "db86357e95882644672a510097b31410ecf56d2a5a3fbfda0f34af4227b359cc",
+  "nativeCatalogSha256": "c225a149329d8e6e5604a597a3ac774ec05c25cc5d6b3aabc40e114061522ad9",
   "operations": {
     "acr-get": [
       "get",
@@ -135,7 +135,7 @@
     ]
   },
   "profileId": "reviewed-azure-configuration",
-  "profileVersion": "1.0.0",
+  "profileVersion": "1.0.1",
   "properties": {
     "acr": {
       "adminUserEnabled": "bool",
@@ -360,7 +360,7 @@
     },
     "nsp-associations": {
       "accessMode": "text",
-      "hasProvisioningIssues": "bool",
+      "hasProvisioningIssues": "nsp-provisioning-flag",
       "privateLinkResource": {
         "id": "text"
       },

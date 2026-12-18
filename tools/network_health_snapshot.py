@@ -5,24 +5,21 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import os
 import shlex
 import sys
 import urllib.parse
 from pathlib import Path
-from typing import TypeAlias
 
 import network_health_capsule as capsule
 import network_health_sre as bridge
 
 CAPTURE_SCRIPTS = bridge.ROOT / "plugins" / "azure-network-health" / "skills" / "azure-network-evidence-capture" / "scripts"
 sys.path.insert(0, str(CAPTURE_SCRIPTS))
-from configuration_profile import BASE, PROPERTIES, TYPES, ROOTS, OPS, CHILDREN
+from configuration_profile import BASE, PROPERTIES, LEGACY_PROPERTIES, TYPES, ROOTS, OPS, CHILDREN, Node, scalar, schema
 
 
 nh = bridge.nh
-Node: TypeAlias = str | dict[str, "Node"] | list["Node"]
 PROFILE = "native-configuration-snapshot"
 PROFILE_VERSION = "1.0.0"
 CAPSULE_VERSION = "0.2.0"
@@ -32,13 +29,6 @@ MAX_PAGES = 100
 MAX_JOBS = 500
 MAX_READS = 100
 META = "__sourceKeys"
-DEFINITION_SHA = nh.digest({"types": TYPES, "operations": OPS, "properties": PROPERTIES, "base": BASE,
-                           "rows": capsule.MAX_ROWS, "pages": MAX_PAGES, "jobs": MAX_JOBS})
-
-
-def schema(op: str) -> dict[str, Node]:
-    kind, family, suffix = OPS[op]
-    return dict(BASE) if kind == "list" and suffix is None else {**BASE, "properties": PROPERTIES[family]}
 
 
 def object_query(node: dict[str, Node], prefix: str = "@") -> str:
@@ -66,7 +56,14 @@ def query(op: str) -> str:
     return "{items:value[:1001]." + object_query(schema(op)) + ",nextLink:nextLink,reportedCount:length(value || `[]`)}"
 
 
-CATALOG_SHA = nh.digest({"definition": DEFINITION_SHA, "queries": {op: query(op) for op in ("context", *OPS)}})
+def catalog_sha(properties: dict[str, Node]) -> str:
+    definition = nh.digest({"types": TYPES, "operations": OPS, "properties": properties, "base": BASE,
+                            "rows": capsule.MAX_ROWS, "pages": MAX_PAGES, "jobs": MAX_JOBS})
+    return nh.digest({"definition": definition, "queries": {op: query(op) for op in ("context", *OPS)}})
+
+
+CATALOG_SHA = catalog_sha(PROPERTIES)
+LEGACY_CATALOG_SHA = catalog_sha(LEGACY_PROPERTIES)
 
 
 def resource_id(value: object, subscription: str, resource_type: str) -> str:
@@ -167,18 +164,7 @@ def clean(value: object, node: Node, path: str = "") -> tuple[object, list[str]]
             result.append(selected)
             omitted.extend(omissions)
         return result, sorted(omitted)
-    if node == "text":
-        nh.text(value)
-    elif node == "bool":
-        if not isinstance(value, bool):
-            raise ValueError("Invalid reviewed snapshot boolean")
-    elif node == "integer":
-        nh.integer(value)
-    elif node == "number":
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
-            raise ValueError("Invalid reviewed snapshot number")
-    else:
-        raise ValueError("Unsupported snapshot schema leaf")
+    scalar(value, node)
     return value, []
 
 
@@ -249,7 +235,7 @@ def read_pages(source: Path, references: object) -> dict[str, nh.Record]:
     return result
 
 
-def validate_page(record: nh.Record, subscription: str, tenant: str) -> None:
+def validate_page(record: nh.Record, subscription: str, tenant: str, *, legacy: bool = False) -> None:
     capsule.fields(record, {"operationId", "targetId", "requestUrl", "page", "startedAtUtc", "completedAtUtc",
                             "status", "errorCode", "nativeExecutionId", "rows", "nextLink", "projectionSha256"})
     op = nh.text(record["operationId"])
@@ -287,7 +273,7 @@ def validate_page(record: nh.Record, subscription: str, tenant: str) -> None:
     for row in rows:
         capsule.fields(row, {"configuration", "omittedPaths"})
         configuration = nh.obj(row["configuration"])
-        validate_retained(configuration, schema(op))
+        validate_retained(configuration, schema(op, legacy=legacy))
         identifier = resource_id(configuration["id"], subscription, TYPES[OPS[op][1]][0])
         if nh.text(configuration["type"]).lower() != TYPES[OPS[op][1]][0].lower():
             raise ValueError("Retained snapshot type mismatch")
@@ -552,9 +538,9 @@ def validate_documents(documents: dict[str, nh.Record], subscription: str) -> No
     index = capsule.fields(documents[INDEX], {"captureVersion", "profileId", "profileVersion", "catalogSha256",
                                             "captureId", "scopeSubscriptionId", "scopeTenantId", "endpoint", "threadId",
                                             "artifacts", "retention", "timeBoundary", "completedAtUtc"})
-    if (index["captureVersion"], index["profileId"], index["profileVersion"], index["catalogSha256"]) != (
-        "1.0.0", PROFILE, PROFILE_VERSION, CATALOG_SHA,
-    ) or index["scopeSubscriptionId"] != subscription:
+    if ((index["captureVersion"], index["profileId"], index["profileVersion"]) != ("1.0.0", PROFILE, PROFILE_VERSION)
+            or index["catalogSha256"] not in (CATALOG_SHA, LEGACY_CATALOG_SHA)
+            or index["scopeSubscriptionId"] != subscription):
         raise ValueError("Native snapshot scope/profile binding mismatch")
     tenant = nh.canonical_uuid(nh.text(index["scopeTenantId"]))
     nh.canonical_uuid(nh.text(index["captureId"]))
@@ -568,7 +554,7 @@ def validate_documents(documents: dict[str, nh.Record], subscription: str) -> No
     roots = set()
     for name in sorted(names(index) - {INDEX, AUDIT}):
         record = documents[name]
-        validate_page(record, subscription, tenant)
+        validate_page(record, subscription, tenant, legacy=index["catalogSha256"] == LEGACY_CATALOG_SHA)
         if member_name(record_job(record)) != name:
             raise ValueError("Native snapshot member identity mismatch")
         commands.add(tuple(command(record_job(record), subscription)))

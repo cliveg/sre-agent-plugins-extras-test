@@ -12,7 +12,7 @@ tools:
 
 # Azure Network Health Assessment
 
-Package **0.21.5** builds the reference-led assessment/bundle 1.0.1 below and
+Package **0.21.6** builds the reference-led assessment/bundle 1.0.1 below and
 still verifies published 1.0.0 reviews. `0.13.0` refers only to the legacy
 configuration triage workflow, not this package or a full health certification.
 Use one explicitly selected workload subscription and, only for DNS planning,

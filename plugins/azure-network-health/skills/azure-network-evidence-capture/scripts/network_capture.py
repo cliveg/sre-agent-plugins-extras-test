@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 PROFILE = "hostless-configuration-snapshot"
-PROFILE_VERSION = "1.0.0"
+PROFILE_VERSION = profile.PROFILE_VERSION
 CAPSULE_VERSION = "0.3.0"
 MANIFEST = "manifest.json"
 CONTEXT = "authentication-context.json"
@@ -140,7 +140,7 @@ def outcome(response: object) -> tuple[str, str | None, int]:
     return "failed", "ArmHttpFailure", status
 
 
-def validate_page(record: object, approved: ef.Record) -> ef.Record:
+def validate_page(record: object, approved: ef.Record, *, legacy: bool = False) -> ef.Record:
     record = ef.fields(record, {"operationId", "targetId", "requestUrl", "page", "attemptId", "startedAtUtc",
                                "completedAtUtc", "status", "errorCode", "httpStatus", "requestId", "rows", "nextLink"})
     operation = ef.text(record["operationId"])
@@ -172,7 +172,7 @@ def validate_page(record: object, approved: ef.Record) -> ef.Record:
     seen = set()
     for row in rows:
         ef.fields(row, {"configuration", "omittedPaths"})
-        profile.validate_retained(row["configuration"], profile.schema(operation))
+        profile.validate_retained(row["configuration"], profile.schema(operation, legacy=legacy))
         configuration = ef.obj(row["configuration"])
         identifier = profile.resource_id(configuration.get("id"), subscription, profile.TYPES[family][0]).lower()
         if ef.text(configuration.get("type")).lower() != profile.TYPES[family][0].lower() or identifier in seen:
@@ -190,14 +190,14 @@ def validate_page(record: object, approved: ef.Record) -> ef.Record:
     return record
 
 
-def validate_sources(documents: dict[str, ef.Record], approved: ef.Record) -> None:
+def validate_sources(documents: dict[str, ef.Record], approved: ef.Record, *, legacy: bool = False) -> None:
     validate_context(documents[CONTEXT], approved)
     groups: dict[tuple[str, str | None], list[ef.Record]] = {}
     discovered = {family: set() for family in profile.TYPES}
     for name, record in documents.items():
         if name == CONTEXT or name.startswith("attempt-"):
             continue
-        validate_page(record, approved)
+        validate_page(record, approved, legacy=legacy)
         if name != page_name(record):
             raise ValueError("Capture member identity differs")
         operation = ef.text(record["operationId"])
@@ -320,9 +320,10 @@ def verified(directory: Path) -> tuple[ef.Record, dict[str, ef.Record], bytes]:
         "capsuleVersion", "capsuleId", "profileId", "profileVersion", "profileSha256", "scope",
         "collectionWindow", "members", "coverage", "assurance",
     })
-    if (manifest["capsuleVersion"], manifest["profileId"], manifest["profileVersion"], manifest["profileSha256"]) != (
-        CAPSULE_VERSION, PROFILE, PROFILE_VERSION, profile.PROFILE_SHA,
-    ) or manifest["assurance"] != ASSURANCE:
+    binding = (manifest["profileVersion"], manifest["profileSha256"])
+    if (manifest["capsuleVersion"] != CAPSULE_VERSION or manifest["profileId"] != PROFILE
+            or binding not in ((PROFILE_VERSION, profile.PROFILE_SHA), ("1.0.0", profile.LEGACY_PROFILE_SHA))
+            or manifest["assurance"] != ASSURANCE):
         raise ValueError("Unsupported capture capsule/profile/assurance")
     ef.canonical_uuid(ef.text(manifest["capsuleId"]))
     approved = ef.fields(manifest["scope"], {"tenantId", "subscriptionId", "managedIdentityClientId"})
@@ -339,7 +340,7 @@ def verified(directory: Path) -> tuple[ef.Record, dict[str, ef.Record], bytes]:
         raise ValueError("Missing or extra capture capsule members")
     payloads = ef.read_verified_members(root, expected, len(manifest_bytes))
     documents = {name: ef.decode(content) for name, content in payloads.items()}
-    validate_sources(documents, approved)
+    validate_sources(documents, approved, legacy=manifest["profileVersion"] == "1.0.0")
     if manifest["coverage"] != coverage(documents):
         raise ValueError("Capture coverage differs from retained evidence")
     return manifest, documents, manifest_bytes
@@ -369,7 +370,7 @@ def replay(directory: Path) -> ef.Record:
                 "requestId": record["requestId"], "configuration": configuration, "omittedPaths": row["omittedPaths"],
             })
     return {"replayVersion": "1.0.0", "capsuleId": manifest["capsuleId"], "profileId": PROFILE,
-            "profileVersion": PROFILE_VERSION, "profileSha256": profile.PROFILE_SHA, "scope": manifest["scope"],
+            "profileVersion": manifest["profileVersion"], "profileSha256": manifest["profileSha256"], "scope": manifest["scope"],
             "manifestSha256": hashlib.sha256(manifest_bytes).hexdigest(), "resources": [resources[key] for key in sorted(resources)],
             "coverage": manifest["coverage"], "eventSources": ef.obj(manifest["coverage"])["eventSources"], "assessmentPerformed": False}
 

@@ -1,5 +1,22 @@
 # Azure Network Health runtime validation
 
+## NSP association provisioning flags (0.21.6, 2026-12-18 UTC)
+
+The installed 0.21.5 reader passed terminal profile pages but stopped on
+`Invalid reviewed configuration boolean`. An independent read of the populated
+association list reproduced the failure with `hasProvisioningIssues: "no"`.
+The empty list passed. The direct and native selectors in 0.21.6 then agreed
+on all 13 in-memory ARM responses: one perimeter list, two association lists,
+two profile lists, two rule lists and six child GETs. The association list
+and GET both retained the original string. No provider responses were saved.
+
+Offline tests exercised sealing, verification, replay and rejection of string
+flags under the older Boolean-only profile. A separate compatibility check
+combined a synthetic 0.21.6 snapshot with Resource Changes and Service Health
+capsules produced by 0.21.5. The original events and files remained unchanged.
+These checks did not retry an agent checkpoint, query Logs or run an installed
+0.21.6 end-to-end capture.
+
 ## Terminal NSP pages and workspace reachability (0.21.5, 2026-12-18 UTC)
 
 Two independent, scoped ARM profile-list reads each returned one row and

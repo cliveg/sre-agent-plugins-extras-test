@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "azure-network-health",
-      "version": "0.21.5",
+      "version": "0.21.6",
       "description": "Read-only Azure network assessment adapting Usman Mahmood's reporting and Network Desk specialist procedures. Scoped evidence and private reports using existing Az.Accounts or managed-identity REST through the preinstalled Python Azure SDK.",
       "author": {"name": "Clive Graven"},
       "category": "Reliability",

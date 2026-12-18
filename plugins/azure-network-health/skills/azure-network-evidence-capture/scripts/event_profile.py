@@ -57,7 +57,7 @@ CHANGE_FIELDS = {"id": "text", "subscriptionId": "text", "targetResourceId": "te
 QUERY_TEMPLATE = Path(__file__).with_name("resource-changes.kql").read_text(encoding="utf-8").strip()
 PROFILE_SHA = ef.digest({"activity": ACTIVITY_FIELDS, "health": HEALTH_FIELDS, "changes": CHANGE_FIELDS,
                         "claims": ACTOR_CLAIMS, "activityHealth": ACTIVITY_HEALTH_PROPERTIES,
-                        "retention": RETENTION, "query": QUERY_TEMPLATE, "configurationProfile": configuration.PROFILE_SHA,
+                        "retention": RETENTION, "query": QUERY_TEMPLATE, "configurationProfile": configuration.LEGACY_PROFILE_SHA,
                         "overlapHours": 24, "pageRows": 1000, "graphPageRows": 500, "maxRecords": 20000})
 
 
@@ -162,7 +162,7 @@ def config_node(resource_type: str, path: str) -> configuration.Node | None:
     family = next((name for name, pair in configuration.TYPES.items() if pair[0].lower() == resource_type.lower()), None)
     if family is None:
         return None
-    current: configuration.Node = configuration.schema(family + "-get")
+    current: configuration.Node = configuration.schema(family + "-get", legacy=True)
     segments = re.findall(r"(?:^|\.)([A-Za-z][A-Za-z0-9_]*)(?:\[(\d+)\])?", path)
     reconstructed = ".".join(name + ("[" + number + "]" if number else "") for name, number in segments)
     if reconstructed != path:

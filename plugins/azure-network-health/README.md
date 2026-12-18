@@ -1,11 +1,14 @@
 # Azure Network Health Assessment: restricted prototype
 
-**0.21.5:** Configuration capture now accepts the empty `nextLink` returned
-on final Network Security Perimeter pages without skipping child reads.
-After updating a pinned plugin, preserve any interrupted run and start a
-fresh configuration capture with a new ID. Verify and replay it before
-combining it with existing verified history in a new timeline. Never reuse
-the old timeline ID or assume an unconfirmed retry was approved.
+**0.21.6:** Network Security Perimeter association reads now retain Azure's
+`"yes"` and `"no"` values for `hasProvisioningIssues` without converting them
+to Booleans. The 0.21.5 fix for empty terminal `nextLink` values still applies.
+
+After updating a pinned plugin, check that the installed configuration profile
+is **1.0.1**. Preserve interrupted 1.0.0 checkpoints and start a fresh
+configuration capture with a new ID. Verify and replay it before combining it
+with existing verified history under a new timeline ID. No history refresh or
+unconfirmed retry is needed.
 
 ## Fresh SRE Agent workspaces (0.21.4)
 
@@ -412,9 +415,9 @@ collector, Azure CLI or host-installed tools.
 
 The new skill retains the same reviewed configuration families as the native
 companion: Storage, Key Vault, ACR, Log Analytics and parent-bound NSP/AMPLS
-configuration. The packaged JSON catalog is the shared source of field/API policy;
-the native companion's catalog fingerprint and earlier capsule formats remain
-unchanged. Events, traffic, health verdicts, comparison and further resource
+configuration. The packaged JSON catalog is the shared source of field/API policy.
+Both readers verify older sealed capsules against their original fingerprints
+and field types. Events, traffic, health verdicts, comparison and further resource
 families are outside this increment.
 
 Use [one of the supported identity providers](#fresh-sre-agent-workspaces-0214).

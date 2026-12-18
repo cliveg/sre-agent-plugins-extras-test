@@ -10,7 +10,7 @@ tools:
 
 # Azure Network Evidence Capture
 
-Package **0.21.5**. Missing Az.Accounts alone is **not a blocker**.
+Package **0.21.6**. Missing Az.Accounts alone is **not a blocker**.
 
 Capture evidence before interpretation. Use this skill for reusable configuration
 snapshots and the explicitly selected offline processors, not connectivity or
@@ -89,6 +89,10 @@ pins are declared in `runtime-dependencies.json`; restoration is not automatic.
 
 ## 2. Capture
 
+For a new capture, confirm the installed `scripts/configuration-profile.json`
+has `profileVersion` **1.0.1**. It preserves the original `yes`/`no` strings
+on NSP association reads. If the files are stale, request a Marketplace refresh.
+
 Execute the installed command through RunInTerminal:
 
 ```bash
@@ -120,10 +124,10 @@ Completed pages are reused, not recollected. If no response was retained for a
 pending GET, stop and explain its uncertain outcome. Only after explicit approval
 add `--retry-unconfirmed`; a new attempt/time is recorded alongside the original.
 Never clear a lock or edit a checkpoint to force success.
-For a capture blocked by an earlier reader version, preserve its checkpoint.
-Use a new capture ID after updating, unless the operator explicitly chooses
-to resume and approves any unconfirmed retry. Never report unsealed files as
-verified evidence.
+Preserve checkpoints from configuration profile 1.0.0. They cannot resume
+under 1.0.1, even with retry approval. Start a fresh configuration capture
+with a new ID. Reuse already verified history offline for a new timeline.
+Never report unsealed files as verified evidence.
 
 The receipt identifies the sealed capsule. A finished capsule can include denied,
 failed or unavailable collections; completion is not evidence completeness.

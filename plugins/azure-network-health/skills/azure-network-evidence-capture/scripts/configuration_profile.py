@@ -15,7 +15,7 @@ Node: TypeAlias = str | dict[str, "Node"] | list["Node"]
 
 def node(value: object) -> Node:
     if isinstance(value, str):
-        if value not in ("text", "integer", "number", "bool"):
+        if value not in ("text", "integer", "number", "bool", "nsp-provisioning-flag"):
             raise ValueError("Unknown reviewed profile leaf")
         return value
     if isinstance(value, dict):
@@ -26,8 +26,9 @@ def node(value: object) -> Node:
     return [node(values[0])]
 
 
+PROFILE_VERSION = "1.0.1"
 DATA = ef.decode(ef.read_member(Path(__file__).with_name("configuration-profile.json")))
-if (DATA["schemaVersion"], DATA["profileId"], DATA["profileVersion"]) != ("1.0.0", "reviewed-azure-configuration", "1.0.0"):
+if (DATA["schemaVersion"], DATA["profileId"], DATA["profileVersion"]) != ("1.0.0", "reviewed-azure-configuration", PROFILE_VERSION):
     raise ValueError("Unsupported reviewed configuration profile")
 BASE = node(DATA["base"])
 if not isinstance(BASE, dict):
@@ -39,15 +40,22 @@ OPS = {key: (ef.text(ef.array(value)[0]), ef.text(ef.array(value)[1]),
              None if ef.array(value)[2] is None else ef.text(ef.array(value)[2]))
        for key, value in ef.obj(DATA["operations"]).items()}
 CHILDREN = {key: tuple(ef.text(value) for value in ef.array(entry)) for key, entry in ef.obj(DATA["children"]).items()}
-PROFILE_SHA = ef.digest({key: DATA[key] for key in ("base", "properties", "types", "roots", "operations", "children")})
+_SELECTION = {key: DATA[key] for key in ("base", "properties", "types", "roots", "operations", "children")}
+PROFILE_SHA = ef.digest(_SELECTION)
+# Existing snapshots and Resource Graph history bind the Boolean-only 1.0.0 selection.
+LEGACY_PROPERTIES = {
+    **PROPERTIES,
+    "nsp-associations": node({**ef.obj(PROPERTIES["nsp-associations"]), "hasProvisioningIssues": "bool"}),
+}
+LEGACY_PROFILE_SHA = ef.digest({**_SELECTION, "properties": LEGACY_PROPERTIES})
 MAX_PAGES = 100
 MAX_JOBS = 500
 MAX_READS = 100
 
 
-def schema(op: str) -> dict[str, Node]:
+def schema(op: str, *, legacy: bool = False) -> dict[str, Node]:
     kind, family, suffix = OPS[op]
-    properties = PROPERTIES[family]
+    properties = (LEGACY_PROPERTIES if legacy else PROPERTIES)[family]
     if not isinstance(properties, dict):
         raise ValueError("Reviewed resource properties must be an object")
     return dict(BASE) if kind == "list" and suffix is None else {**BASE, "properties": properties}
@@ -117,6 +125,9 @@ def scalar(value: object, kind: str) -> None:
     elif kind == "bool":
         if not isinstance(value, bool):
             raise ValueError("Invalid reviewed configuration boolean")
+    elif kind == "nsp-provisioning-flag":
+        if not isinstance(value, bool) and value not in ("yes", "no"):
+            raise ValueError("Invalid NSP hasProvisioningIssues: expected 'yes', 'no' or a boolean")
     elif kind == "number":
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
             raise ValueError("Invalid reviewed configuration number")
