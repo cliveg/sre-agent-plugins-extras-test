@@ -10,7 +10,7 @@ tools:
 
 # Azure Network Evidence Capture
 
-Package **0.21.4**. Missing Az.Accounts alone is **not a blocker**.
+Package **0.21.5**. Missing Az.Accounts alone is **not a blocker**.
 
 Capture evidence before interpretation. Use this skill for reusable configuration
 snapshots and the explicitly selected offline processors, not connectivity or
@@ -103,6 +103,9 @@ python3 <skill-dir>/scripts/network_capture.py capture \
 Authentication is managed identity with process-scoped context only. The adapter
 verifies the tenant/subscription and permits ARM GETs over the reviewed profile.
 Discovery lists are followed by resource GETs and parent-bound control reads.
+An empty-string `nextLink` on an NSP list ends the list, not the capture.
+The installed reader retains the last rows and validates every real page URL.
+Never construct a replacement URL or discard an invalid continuation.
 Source responses are filtered by the installed profile before persistence or
 conversation output. No full unredacted provider bodies, secret/key values,
 tokens, tags, contact data or diagnostic contents are retained.
@@ -117,6 +120,10 @@ Completed pages are reused, not recollected. If no response was retained for a
 pending GET, stop and explain its uncertain outcome. Only after explicit approval
 add `--retry-unconfirmed`; a new attempt/time is recorded alongside the original.
 Never clear a lock or edit a checkpoint to force success.
+For a capture blocked by an earlier reader version, preserve its checkpoint.
+Use a new capture ID after updating, unless the operator explicitly chooses
+to resume and approves any unconfirmed retry. Never report unsealed files as
+verified evidence.
 
 The receipt identifies the sealed capsule. A finished capsule can include denied,
 failed or unavailable collections; completion is not evidence completeness.
@@ -223,6 +230,15 @@ that all historical categories are absent.
 coverage. Empty, denied, unsupported-plan and partial/error query results produce
 UNKNOWN with a saved reason; CLI status is nonzero. Retention, observed earliest
 date and missing categories remain separate. Archived data is not restored.
+
+Read each candidate's `reason` when discovery finds no usable workspace.
+`LogsQueryPrivateLinkValidationFailed` means Azure Monitor rejected the query
+on its Private Link path. Report the gap and ask the network owner to verify
+the export workspace's membership in the Azure Monitor Private Link Scope,
+query access mode and DNS path from the agent. An HTTP 403 alone does not
+establish missing RBAC. Do not prescribe a role grant, change networking or
+switch to another source on that basis. Independent configuration capture
+can still proceed in its approved scope.
 
 For an AVAILABLE workspace, capture with the installed command:
 

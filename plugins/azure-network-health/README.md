@@ -1,5 +1,12 @@
 # Azure Network Health Assessment: restricted prototype
 
+**0.21.5:** Configuration capture now accepts the empty `nextLink` returned
+on final Network Security Perimeter pages without skipping child reads.
+After updating a pinned plugin, preserve any interrupted run and start a
+fresh configuration capture with a new ID. Verify and replay it before
+combining it with existing verified history in a new timeline. Never reuse
+the old timeline ID or assume an unconfirmed retry was approved.
+
 ## Fresh SRE Agent workspaces (0.21.4)
 
 **No WARA run, module download or interactive sign-in is needed.** Update the
@@ -293,6 +300,14 @@ An export setting, connector or table alone does not qualify a source. Empty,
 denied, unsupported-plan and partial/error query results are **UNKNOWN**, with a
 persisted reason and nonzero CLI status. Observed dates and retention metadata
 never establish continuous history or global/RBAC completeness.
+
+If the reason is `LogsQueryPrivateLinkValidationFailed`, check the agent's
+DNS path to the shared Azure Monitor query endpoint, the [Private Link Scope
+query mode](https://learn.microsoft.com/azure/azure-monitor/fundamentals/private-link-design#access-modes)
+and whether it includes the actual **export destination**. This may differ
+from the agent's own workspace. Additional Reader permissions do not resolve
+a Private Link rejection. A generic 403 requires diagnosis, not an automatic
+role change. Retest the same workspace after the owner resolves the cause.
 
 Workspace capture produces separate capsule **0.5.0**, retaining preflight
 provenance and reviewed projected event columns. Fixed KQL filters by assessed

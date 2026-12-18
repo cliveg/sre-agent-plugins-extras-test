@@ -76,6 +76,7 @@ function Invoke-LogsRead([string]$WorkspaceId, [string]$Query, $Window) {
     $body = $payload | ConvertTo-Json -Compress
     $request.Content = [Net.Http.StringContent]::new($body, [Text.Encoding]::UTF8, 'application/json')
     $response = $null
+    $denial = $null
     try {
         $response = $client.SendAsync($request, [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
         $status = [int]$response.StatusCode
@@ -83,12 +84,17 @@ function Invoke-LogsRead([string]$WorkspaceId, [string]$Query, $Window) {
         if ($response.Headers.Contains('x-ms-request-id')) {
             $requestId = [string]($response.Headers.GetValues('x-ms-request-id') | Select-Object -First 1)
         }
-        if ($status -ne 200) { return @{ statusCode = $status; body = $null; requestId = $requestId } }
+        if ($status -eq 403) {
+            $denial = @{ statusCode = 403; body = $null; requestId = $requestId; errorCode = 'LogsQueryForbidden' }
+        } elseif ($status -ne 200) {
+            return @{ statusCode = $status; body = $null; requestId = $requestId }
+        }
         $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
         $buffer = [byte[]]::new(8192)
         $memory = [IO.MemoryStream]::new()
         try {
             while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                if ($denial -and $memory.Length + $read -gt 16KB) { return $denial }
                 $memory.Write($buffer, 0, $read)
                 if ($memory.Length -gt 5MB) {
                     return @{ statusCode = $status; body = $null; requestId = $requestId
@@ -96,12 +102,22 @@ function Invoke-LogsRead([string]$WorkspaceId, [string]$Query, $Window) {
                 }
             }
             $selected = Read-ExactJson ([Text.Encoding]::UTF8.GetString($memory.ToArray()))
+            if ($denial) {
+                foreach ($detail in @($selected.error, $selected.error.innererror, $selected.error.innerError)) {
+                    if ($detail -is [Collections.IDictionary] -and $detail.code -is [string] -and
+                        $detail.code -ceq 'PrivateLinkValidationFailedError') {
+                        $denial.errorCode = 'PrivateLinkValidationFailedError'
+                    }
+                }
+                return $denial
+            }
             return @{ statusCode = $status; body = $selected; requestId = $requestId }
         } finally {
             $memory.Dispose()
             $stream.Dispose()
         }
     } catch {
+        if ($denial) { return $denial }
         return @{ statusCode = 0; body = $null; requestId = $null; transportOutcome = 'unconfirmed' }
     } finally {
         if ($null -ne $response) { $response.Dispose() }

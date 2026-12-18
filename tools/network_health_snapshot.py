@@ -212,7 +212,7 @@ def selected(payload: nh.Record, op: str, subscription: str, tenant: str, target
             raise ValueError("Native child list returned an external parent resource")
         identifiers.add(identifier.lower())
         rows.append({"configuration": configuration, "omittedPaths": omitted})
-    return rows, None if next_link is None else validate_url(next_link, op, subscription, target)
+    return rows, None if next_link in (None, "") else validate_url(next_link, op, subscription, target)
 
 
 def member_name(item: nh.Record) -> str:

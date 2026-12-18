@@ -8,6 +8,28 @@
 
 ## Purpose and conclusions
 
+### 2026-12-18: NSP terminal pages and Logs denials (0.21.5)
+
+**COMPOSE** the existing configuration selectors, URL guards and workspace
+preflight. **NEW** response handling in `network_capture.py`, the native
+snapshot companion and the two Logs transports. The
+[NSP profile list API](https://learn.microsoft.com/rest/api/network-security-perimeter/network-security-perimeter-profiles/list?view=rest-network-security-perimeter-2024-07-01)
+defines a URL for another page. Independent reads observed an empty string
+on terminal pages. Normalize that marker before validating real URLs. Preserve
+an explicit Private Link rejection as a coverage gap, not proof of missing RBAC.
+No new source, permission, fallback or assessment criterion is introduced.
+
+Rechecked Daniel Mauser's [Network Desk](https://github.com/dmauser/network-desk/tree/4104279fa4707c24e6038b35b2779fecfdd11eea)
+(`extensions/network-desk/specialists/vnet-architect/skills/migration-planner/SKILL.md`,
+inventory; `private-link/skills/dns-integration/SKILL.md`, Azure private endpoint
+DNS) and Usman Mahmood's [networking assessment agent](https://github.com/lavoizer-develop/azure-networking-agent-test-repo/tree/624bd5c3bf5bd5b8df625cc111c94531dff19148)
+(`.github/agents/azure-networking.agent.md`, Operating Workflow; `.github/skills/azure-networking/SKILL.md`,
+Private Endpoints and Private DNS). These are procedural context only; neither
+supplied the paging or error handling code. No new upstream material copied.
+Network Desk's MIT attribution and Usman's project-owner-reported 2026-10-07
+permission remain unchanged; the latter is not MIT or an independently
+verified license grant.
+
 ### 2026-12-17: no-install network reads (0.21.4)
 
 **COMPOSE** the existing scoped PowerShell request policies, configuration,

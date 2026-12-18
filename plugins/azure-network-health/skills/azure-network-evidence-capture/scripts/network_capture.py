@@ -116,7 +116,8 @@ def selected(body: object, operation: str, subscription: str, target: str | None
         rows.append({"configuration": configuration, "omittedPaths": omissions})
     if kind == "get" and len(rows) != 1:
         raise ValueError("ARM GET must return one resource")
-    return rows, None if next_link is None else profile.validate_url(next_link, operation, subscription, target)
+    # NSP lists can end with an empty string even when the last page has rows.
+    return rows, None if next_link in (None, "") else profile.validate_url(next_link, operation, subscription, target)
 
 
 def outcome(response: object) -> tuple[str, str | None, int]:
@@ -128,6 +129,8 @@ def outcome(response: object) -> tuple[str, str | None, int]:
         return "unavailable", "RawResponseBudgetExceeded", status
     if status == 200:
         return "succeeded", None, status
+    if status == 403 and response.get("errorCode") == "PrivateLinkValidationFailedError":
+        return "unavailable", "LogsQueryPrivateLinkValidationFailed", status
     if status in (401, 403):
         return "permissionDenied", "ArmAuthorizationDenied", status
     if status == 404:

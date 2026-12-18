@@ -1,5 +1,19 @@
 # Azure Network Health runtime validation
 
+## Terminal NSP pages and workspace reachability (0.21.5, 2026-12-18 UTC)
+
+Two independent, scoped ARM profile-list reads each returned one row and
+`nextLink: ""`. Replaying that shape against 0.21.4 reproduced the URL
+validation failure. The configuration and native snapshot tests now exercise
+terminal pages with children, real pagination and strict invalid-link rejection.
+No existing checkpoint was modified or retried.
+
+An agent-identity diagnostic confirmed a successful workspace metadata read
+but a Logs summary HTTP 403 with `InsufficientAccessError` and nested
+`PrivateLinkValidationFailedError`. This identifies the denial class, not the
+specific network setting or any additional RBAC requirement. The 0.21.5 tests
+use sanitized fixtures; the diagnostic was not a full live run of this release.
+
 ## Fresh workspace identity check (0.21.4, 2026-12-17 UTC)
 
 The public 0.21.3 installation had both network skills but neither Az.Accounts

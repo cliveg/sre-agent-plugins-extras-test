@@ -9,7 +9,7 @@ from urllib.parse import unquote
 from azure import core, identity
 from azure.core.exceptions import AzureError, ClientAuthenticationError
 from azure.core.pipeline.policies import BearerTokenCredentialPolicy
-from azure.core.rest import HttpRequest
+from azure.core.rest import HttpRequest, HttpResponse
 
 import evidence_files as ef
 
@@ -17,6 +17,23 @@ import evidence_files as ef
 ARM = "https://management.azure.com"
 GRAPH = "/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01"
 LOGS = "https://api.loganalytics.azure.com"
+
+
+def _logs_denial(response: HttpResponse) -> str:
+    # A confirmed 403 stays a denial even if its optional diagnostic body is unreadable.
+    content = bytearray()
+    try:
+        for chunk in response.iter_bytes():
+            if len(content) + len(chunk) > 16 * 1024:
+                return "LogsQueryForbidden"
+            content.extend(chunk)
+        error = ef.obj(ef.decode(bytes(content)).get("error"))
+    except (AzureError, OSError, ValueError, RecursionError):
+        return "LogsQueryForbidden"
+    for detail in (error, error.get("innererror"), error.get("innerError")):
+        if isinstance(detail, dict) and detail.get("code") == "PrivateLinkValidationFailedError":
+            return "PrivateLinkValidationFailedError"
+    return "LogsQueryForbidden"
 
 
 class ManagedIdentityRest:
@@ -79,6 +96,8 @@ class ManagedIdentityRest:
                 result: ef.Record = {"statusCode": response.status_code, "body": None,
                                      "requestId": response.headers.get("x-ms-request-id")}
                 if response.status_code != 200:
+                    if client is self.logs and response.status_code == 403:
+                        result["errorCode"] = _logs_denial(response)
                     return result
                 content = bytearray()
                 for chunk in response.iter_bytes():

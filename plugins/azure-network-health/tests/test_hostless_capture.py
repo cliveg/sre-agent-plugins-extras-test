@@ -109,6 +109,41 @@ function Invoke-AzRestMethod { param($Method,$Path,$DefaultProfile,$ErrorAction)
             self.assertEqual([row["page"] for row in pages], [1, 2])
             self.assertEqual(len(result["coverage"]["unconfirmedAttempts"]), 1)
 
+    def test_nsp_empty_terminal_links_seal_without_losing_profiles_or_child_reads(self):
+        policy = capture.profile
+        perimeter = f"/subscriptions/{SUB}/resourceGroups/fixture/providers/Microsoft.Network/networkSecurityPerimeters/example"
+        profile = perimeter + "/profiles/default"
+        replies = {}
+        for family, resource_id, parent in (("nsp", perimeter, None), ("nsp-profiles", profile, perimeter)):
+            resource = {"id": resource_id, "type": policy.TYPES[family][0], "name": resource_id.split("/")[-1]}
+            replies[policy.initial_url(family + "-list", SUB, parent)] = {
+                "statusCode": 200, "requestId": None, "body": {"value": [resource], "nextLink": ""},
+            }
+            replies[policy.initial_url(family + "-get", SUB, resource_id)] = {
+                "statusCode": 200, "requestId": None, "body": resource,
+            }
+        rules = policy.initial_url("nsp-rules-list", SUB, profile)
+        second = rules + "&$skipToken=next&$top=20"
+        replies[rules] = {"statusCode": 200, "requestId": None, "body": {"value": [], "nextLink": second}}
+        replies[second] = {"statusCode": 200, "requestId": None, "body": {"value": [], "nextLink": ""}}
+        reader = ArmService(replies)
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = capture.capture(reader, TENANT, SUB, CLIENT, RUN, Path(temporary))
+            replay = capture.replay(folder)
+        self.assertEqual({row["id"] for row in replay["resources"]}, {perimeter.lower(), profile.lower()})
+        self.assertNotIn("", reader.calls)
+        self.assertEqual(reader.calls.count(second), 1)
+        pages = [row for row in replay["coverage"]["collections"] if row["operationId"] == "nsp-rules-list"]
+        self.assertEqual([page["nextLink"] for page in pages], [second, None])
+
+    def test_nsp_invalid_continuations_are_not_mistaken_for_terminal_pages(self):
+        target = f"/subscriptions/{SUB}/resourceGroups/fixture/providers/Microsoft.Network/networkSecurityPerimeters/example"
+        op = "nsp-profiles-list"
+        url = capture.profile.initial_url(op, SUB, target) + "&$skipToken=next"
+        for invalid in (False, 0, [], {}, " ", url.replace("/example/", "/other/"), url.replace(SUB, RUN)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                capture.selected({"value": [], "nextLink": invalid}, op, SUB, target)
+
     def test_foreign_continuation_and_mismatched_identity_do_not_trigger_fallback_reads(self):
         root_url = f"https://management.azure.com/subscriptions/{SUB}/providers/Microsoft.Storage/storageAccounts?api-version=2023-05-01"
         foreign = root_url.replace(SUB, RUN) + "&%24skiptoken=fixture"

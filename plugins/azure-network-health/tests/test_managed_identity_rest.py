@@ -176,6 +176,23 @@ class ColdWorkspaceTests(unittest.TestCase):
             reader.workspace("page", RESOURCE, RUN, result["queryWindow"])
         self.assertEqual(len(self.requests), 4)
 
+    def test_logs_denial_preserves_only_explicit_private_link_evidence(self):
+        reader = self.reader(workspace.WorkspaceBridge, [])
+        service = WorkspaceService()
+        for inner, reason in (("PrivateLinkValidationFailedError", "LogsQueryPrivateLinkValidationFailed"),
+                              ("OtherDenied", "LogsQueryAuthorizationUnavailable")):
+            with self.subTest(inner=inner):
+                self.replies.extend((200, service.workspace(op, RESOURCE)["body"]) for op in ("describe", "table"))
+                self.replies.append((403, {"error": {"code": "InsufficientAccessError",
+                                                    "message": "sensitive text PrivateLinkValidationFailedError",
+                                                    "innererror": {"code": inner, "message": "private"}}}))
+                result = workspace.preflight(reader, TENANT, SUB, CLIENT, RESOURCE, START, END, planning_time=END)
+                self.assertEqual((result["readiness"], result["reason"]), ("UNKNOWN", reason))
+                self.assertEqual(result["outcomes"][-1]["httpStatus"], 403)
+                self.assertNotIn("sensitive text", json.dumps(result))
+                self.assertNotIn("OtherDenied", json.dumps(result))
+        self.assertEqual(len(self.requests), 7)
+
     def test_missing_workspace_access_does_not_trigger_a_different_history_source(self):
         reader = self.reader(workspace.WorkspaceBridge, [])
         self.replies.append((403, {"error": "sensitive detail"}))

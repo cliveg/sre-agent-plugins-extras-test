@@ -92,6 +92,12 @@ historical completeness. Empty sources and HTTP-200 partial/error responses stay
 UNKNOWN. No archive search/restore, export setup, tenant switching, permission
 grant or automatic direct-source fallback is implemented.
 
+On a Logs query 403 both transports inspect at most 16 KiB of the response
+for the explicit `PrivateLinkValidationFailedError` code. Only the recognized
+classification is retained, never the provider message or error body. Other
+403s remain authorization gaps of undetermined cause. A workspace metadata
+read is not proof of query access.
+
 Data queries use fixed KQL files, select reviewed columns at the server, and
 group identical reviewed rows with `Copies`. Differences in omitted fields
 cannot be reconstructed from those groups. Paging orders TimeGenerated plus a
@@ -131,6 +137,11 @@ not secrets: preserve them privately, without unnecessary conversational display
 A missing field is not false, zero, a default or proof of absence. A denied source
 has no successful empty-row result. An empty parent list does not mean child list
 requests were executed or that controls are absent outside visible scope.
+
+Configuration list responses normalize a missing, null or exactly empty string
+`nextLink` to the terminal marker `null` before sealing. This does not discard
+the last page's rows. Whitespace, non-string markers and nonempty links still
+go through the strict type, origin, parent, scope and API checks.
 
 GETs with unconfirmed completion are not automatically retried. A resume may
 reuse an already retained page; otherwise explicit retry produces a new attempt

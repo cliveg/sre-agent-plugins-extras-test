@@ -175,7 +175,7 @@ class SnapshotTests(unittest.TestCase):
         responses.update({
             f"https://management.azure.com/subscriptions/{SUB}/providers/Microsoft.Network/networkSecurityPerimeters?api-version=2024-07-01": {"value": [rows[perimeter]]},
             f"https://management.azure.com/subscriptions/{SUB}/providers/Microsoft.Insights/privateLinkScopes?api-version=2021-07-01-preview": {"value": [rows[scope]]},
-            "https://management.azure.com" + perimeter + "/profiles?api-version=2024-07-01": {"value": [rows[profile]]},
+            "https://management.azure.com" + perimeter + "/profiles?api-version=2024-07-01": {"value": [rows[profile]], "nextLink": ""},
             "https://management.azure.com" + perimeter + "/resourceAssociations?api-version=2024-07-01": {"value": [rows[association]]},
             "https://management.azure.com" + profile + "/accessRules?api-version=2024-07-01": {"value": [rows[rule]]},
             "https://management.azure.com" + scope + "/scopedResources?api-version=2021-07-01-preview": {"value": [rows[linked]]},

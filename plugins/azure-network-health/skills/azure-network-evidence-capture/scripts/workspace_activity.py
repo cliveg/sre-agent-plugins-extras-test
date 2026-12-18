@@ -185,6 +185,8 @@ def read_outcome(response: object) -> tuple[ef.Record, str | None]:
     status = ef.integer(record["statusCode"])
     if status == 200 and record.get("transportOutcome") is None:
         return record, None
+    if status == 403 and record.get("errorCode") == "PrivateLinkValidationFailedError":
+        return record, "PrivateLinkValidationFailed"
     if status in (401, 403):
         return record, "AuthorizationUnavailable"
     if status == 404:
